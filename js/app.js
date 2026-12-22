@@ -1,0 +1,697 @@
+/* 画面の切り替えと、試合の外の画面（ホーム・ティップオフ・ハーフタイム・結果・カード・記録・設定） */
+(function () {
+  "use strict";
+  var L = window.Logic, G = window.Game, S = window.Store;
+  // inGame が false の人（ヘッドコーチ以外のスタッフ）はどこにも出さない
+  var MEMBERS = L.gameMembers(window.MEMBERS || []);
+  var TRIVIA = window.TRIVIA || {};
+  var TEAM = window.CREW_TEAM_NAME || "";
+  var SCHEDULE = window.SCHEDULE || { games: [] };
+  var COUPON_SCORE = 15000;
+  var DEBUG = /[?&]debug=1/.test(location.search);
+  var rng = L.rng();
+  var current = null, match = null, afterHowto = null;
+  var byId = {}; MEMBERS.forEach(function (m) { byId[m.id] = m; });
+  var esc = G.esc;
+
+  function $(id) { return document.getElementById(id); }
+
+  /* ---------- 画面切り替え（ページ遷移せず 1 枚の中で） ---------- */
+  function show(name) {
+    var next = $("scr-" + name);
+    if (!next || current === name) return;
+    document.querySelectorAll(".screen.active").forEach(function (el) { el.classList.remove("active"); });
+    next.classList.add("active");
+    next.querySelectorAll(".scroll").forEach(function (s) { s.scrollTop = 0; });
+    current = name;
+    var scn = { game: "game", halftime: "half", result: "result", coupon: null }[name];
+    if (scn !== null) Sound.scene(scn || "home");   // BGM の場面（小節の頭で切り替わる）
+    if (name === "home") renderHome();
+    if (name === "cards") renderCards();
+    if (name === "records") renderRecords();
+    if (name === "settings") renderSettings();
+    if (name === "game") G.resize();
+  }
+
+  function toast(text) {
+    var t = $("toast"); t.textContent = text; t.classList.add("show");
+    clearTimeout(toast.tm); toast.tm = setTimeout(function () { t.classList.remove("show"); }, 1800);
+  }
+
+  /* ---------- 設定 ---------- */
+  /** 動きを減らす：設定か、端末の「視差効果を減らす」 */
+  var mqReduce = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+  function reduceOn() { return !!(S.data.settings.reduceMotion || (mqReduce && mqReduce.matches)); }
+  function vib(pattern) {
+    var ua = navigator.userActivation;
+    if (ua && !ua.hasBeenActive) return;
+    if (S.data.settings.vibrate && navigator.vibrate) { try { navigator.vibrate(pattern); } catch (e) { /* */ } }
+  }
+  function soundLabels() {
+    var on = !!S.data.settings.sound;
+    document.querySelectorAll(".sound-toggle").forEach(function (b) { b.textContent = on ? "🔊 サウンド ON" : "🔇 サウンド OFF"; });
+    document.querySelectorAll(".sound-toggle-icon").forEach(function (b) { b.textContent = on ? "🔊" : "🔇"; });
+  }
+  function applySettings() {
+    var st = S.data.settings;
+    document.body.classList.toggle("reduce", reduceOn());
+    G.vibrate = !!st.vibrate;
+    G.reduce = reduceOn();
+    Sound.setEnabled(!!st.sound);
+    if (st.sound) Sound.startBgm(); else Sound.stopBgm();
+    soundLabels();
+  }
+  function renderSettings() {
+    var st = S.data.settings;
+    $("set-sound").checked = !!st.sound;
+    $("set-vibrate").checked = !!st.vibrate;
+    $("set-reduce").checked = !!st.reduceMotion;
+  }
+  ["sound", "vibrate", "reduce"].forEach(function (k) {
+    $("set-" + k).addEventListener("change", function (e) {
+      var key = k === "reduce" ? "reduceMotion" : k;
+      S.data.settings[key] = e.target.checked; S.save(); applySettings();
+      if (k === "vibrate" && e.target.checked && navigator.vibrate) navigator.vibrate(20);
+    });
+  });
+
+  /* ---------- 次のホームゲーム ---------- */
+  var WD = ["日", "月", "火", "水", "木", "金", "土"];
+  function nextGame() {
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    var games = (SCHEDULE.games || []).slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+    for (var i = 0; i < games.length; i++) if (new Date(games[i].date + "T00:00:00") >= today) return games[i];
+    return games[games.length - 1] || null;
+  }
+  function gameCard(title) {
+    var g = nextGame();
+    if (!g) return "";
+    var d = new Date(g.date + "T00:00:00");
+    return "<div class='next-game'>" +
+      "<div class='ng-head'>" + (title || "次のホームゲーム") + "</div>" +
+      "<div class='ng-date'>" + (d.getMonth() + 1) + "月" + d.getDate() + "日（" + WD[d.getDay()] + "）<span>" + esc(g.time || "") + "</span></div>" +
+      "<div class='ng-vs'>愛媛オレンジバイキングス <small>vs</small> " + esc(g.opponent) + "</div>" +
+      "<div class='ng-venue'>📍 " + esc(g.venue) + "</div>" +
+      "<a class='btn btn-main btn-lg wide ng-ticket' href='" + esc(SCHEDULE.ticketUrl || "#") + "' target='_blank' rel='noopener'>チケット情報を見る</a>" +
+      (SCHEDULE.sample !== false ? "<div class='sample-note'>※ 日程は見本です</div>" : "") +
+      "</div>";
+  }
+
+  /* ---------- ホーム ---------- */
+  function metCount() { return MEMBERS.filter(function (m) { return S.card(m.id).met; }).length; }
+  function renderHome() {
+    $("home-card-count").textContent = metCount() + " / " + MEMBERS.length;
+    $("home-best").textContent = S.data.stats.best ? "ベスト " + S.data.stats.best.toLocaleString() : "";
+    $("home-game").innerHTML = gameCard();
+  }
+
+  /* ---------- 試合の準備（ティップオフ） ---------- */
+  function startMatch() {
+    if (!S.data.seenHowto) { afterHowto = "play"; show("howto"); return; }
+    var lineup = L.pickLineup(MEMBERS, S.data.appear, rng);
+    var forced = DEBUG && (location.search.match(/[?&]lineup=([^&]+)/) || [])[1];
+    if (forced) {   // ?debug=1&lineup=p1,p2,p3,p8,c1 のように出場メンバーを指定（確かめ用）
+      var picked = decodeURIComponent(forced).split(",").map(function (id) { return byId[id]; }).filter(Boolean);
+      if (picked.length === 5) lineup = picked;
+    }
+    var newCards = [];
+    lineup.forEach(function (m) {
+      S.data.appear[m.id] = (S.data.appear[m.id] || 0) + 1;
+      var c = S.card(m.id);
+      if (!c.met) { c.met = true; newCards.push(m.id); }
+    });
+    S.save();
+    match = { lineup: lineup.slice(), played: lineup.slice(), newCards: newCards, quizExp: {}, quizCorrect: false };
+    renderTipoff();
+    show("tipoff");
+  }
+  function kanaOf(m) { return m.kana && m.kana !== m.name ? m.kana : ""; }
+  function memberLine(m) { return G.nameHtml(m); }
+  function memberSub(m) {
+    if (m.type === "player") return esc(m.position || "");
+    return esc(m.role || "");
+  }
+  /** プチ情報の枠。項目が無い人は空文字（枠を出さない）。which：番号 or "all" */
+  function triviaHtml(m, which, extra) {
+    var list = TRIVIA[m.id];
+    if (!list || !list.length) return "";
+    var items = which === "all" ? list : [list[which % list.length]];
+    return "<div class='trivia" + (extra ? " " + extra : "") + "'><div class='trivia-head'>プチ情報<small>公式サイトより</small></div>" +
+      items.map(function (it) {
+        return "<div class='trivia-item'><div class='tq'>Q. " + esc(it.q) + "</div><div class='ta'>A. " + esc(it.a) + "</div></div>";
+      }).join("") + "</div>";
+  }
+  /** 紹介カード（ハーフタイム・MVP のタップ）：写真・背番号・名前・ポジション（役職）＋プチ情報 */
+  function introCard(m, triviaWhich) {
+    var el = document.createElement("div");
+    el.className = "intro-card";
+    el.appendChild(Faces.photoBox(m));
+    el.insertAdjacentHTML("beforeend", "<div class='ic-info'>" +
+      (kanaOf(m) ? "<div class='kana'>" + esc(kanaOf(m)) + "</div>" : "") +
+      "<div class='ic-name'>" + memberLine(m) + "</div><div class='sub'>" + memberSub(m) + "</div></div>" +
+      triviaHtml(m, triviaWhich));
+    return el;
+  }
+  function renderTipoff() {
+    var list = $("tipoff-list");
+    list.innerHTML = "";
+    match.lineup.forEach(function (m, i) {
+      var row = document.createElement("div");
+      row.className = "intro-row";
+      row.style.animationDelay = (i * 0.25) + "s";
+      row.appendChild(G.styleRing(Faces.avatar(m, "72px"), i));
+      var tx = document.createElement("div");
+      tx.className = "intro-text";
+      tx.innerHTML = "<div class='kana'>" + esc(kanaOf(m)) + "</div><div class='name'>" + memberLine(m) + "</div><div class='sub'>" + memberSub(m) + "</div>";
+      row.appendChild(tx);
+      if (match.newCards.indexOf(m.id) >= 0) {
+        var nb = document.createElement("div"); nb.className = "new-badge"; nb.innerHTML = "NEW<br><small>カード獲得</small>";
+        row.appendChild(nb);
+      }
+      list.appendChild(row);
+    });
+    if (match.newCards.length) setTimeout(function () { Sound.play("card"); }, 600);
+  }
+
+  /* ---------- ハーフタイム ---------- */
+  function startHalftime() {
+    var body = $("half-body");
+    var m = match.lineup[Math.floor(rng() * match.lineup.length)];
+    var fq = DEBUG && (location.search.match(/[?&]quiz=([^&]+)/) || [])[1];   // ?debug=1&quiz=c3（確かめ用）
+    if (fq && byId[fq]) m = byId[fq];
+    var q = L.makeQuiz(m, MEMBERS, rng);
+    match.quiz = q;
+    body.innerHTML = "<div class='half-score'><small>SCORE</small><b id='half-score-num'>" + G.st.score.toLocaleString() + "</b></div>";
+    var box = document.createElement("div"); box.className = "quiz";
+    box.innerHTML = "<div class='quiz-label'>ハーフタイムクイズ</div><div class='quiz-q'>" + q.question + "</div>";
+    var pic = document.createElement("div"); pic.className = "quiz-pic";
+    pic.appendChild(Faces.avatar(m, "128px", "#ED6D00"));
+    if (q.kind !== "face2name") {
+      var nm = document.createElement("div"); nm.className = "quiz-name";
+      nm.innerHTML = "<div class='kana'>" + esc(kanaOf(m)) + "</div><div class='name'>" + esc(m.name) + "</div>";
+      pic.appendChild(nm);
+    }
+    box.appendChild(pic);
+    var ch = document.createElement("div"); ch.className = "quiz-choices";
+    q.choices.forEach(function (text, i) {
+      var b = document.createElement("button");
+      b.className = "btn btn-choice"; b.textContent = text;
+      b.addEventListener("click", function () { answerQuiz(i, ch, box); });
+      ch.appendChild(b);
+    });
+    box.appendChild(ch);
+    body.appendChild(box);
+    show("halftime");
+  }
+  /** ハーフタイムクイズの答え合わせ（正解も不正解も派手に。点滅はしない） */
+  function answerQuiz(i, ch, box) {
+    var q = match.quiz;
+    if (q.done) return;
+    q.done = true;
+    var ok = i === q.answer, red = reduceOn();
+    var btns = ch.querySelectorAll("button"), chosen = btns[i], right = btns[q.answer];
+    btns.forEach(function (b) { b.disabled = true; });
+    chosen.classList.add("chosen");
+    var m = q.member;
+    // 大きな「正解！」「おしい！」
+    var burst = document.createElement("div");
+    burst.className = "quiz-burst " + (ok ? "ok" : "ng");
+    burst.textContent = ok ? "正解！" : "おしい！";
+    $("app").appendChild(burst);
+    setTimeout(function () { burst.remove(); }, 1700);
+
+    var fb = document.createElement("div"); fb.className = "quiz-feedback " + (ok ? "ok" : "ng");
+    fb.appendChild(hoopAnim(ok));
+    if (ok) {
+      chosen.classList.add("right", "glow");
+      match.quizCorrect = true;
+      match.quizExp[m.id] = (match.quizExp[m.id] || 0) + 10;
+      var before = G.st.score;
+      G.addScore(1000);
+      fb.insertAdjacentHTML("beforeend", "<div class='fb-line'>ボーナス <span class='bonus'>+<span id='bonus-num'>0</span></span></div>" +
+        "<small>" + esc(m.name) + " のカードに経験値 +10</small>");
+      Sound.play("correct"); vib([40, 60, 40, 60, 80]);
+      if (window.FX && !red) FX.rain(170, { spread: 1500, life: 3600, fill: 0.35 });
+      else domConfetti(30);
+      setTimeout(function () { bonusFly(before, G.st.score); }, red ? 50 : 350);
+    } else {
+      chosen.classList.add("wrong", "shake");
+      setTimeout(function () { right.classList.add("right", "reveal"); }, red ? 0 : 450);
+      fb.insertAdjacentHTML("beforeend", "<div class='fb-line'>正解は「" + esc(q.choices[q.answer]) + "」</div>" +
+        "<small>顔と名前を覚えて、次は正解を！</small>");
+      Sound.play("wrong"); vib([60, 40, 60]);
+      setTimeout(function () { Sound.play("rim"); }, red ? 0 : 520);
+    }
+    box.appendChild(fb);
+    setTimeout(function () { fb.scrollIntoView({ behavior: red ? "auto" : "smooth", block: "nearest" }); }, 60);
+    // 選手紹介カード（めくれるように出る。プチ情報は毎回ちがう項目を順番に）
+    setTimeout(function () {
+      var seenT = S.data.triviaSeen || (S.data.triviaSeen = {});
+      var idx = seenT[m.id] || 0;
+      if (TRIVIA[m.id]) { seenT[m.id] = idx + 1; S.save(); }
+      if (!ok) fb.insertAdjacentHTML("beforeend", "<div class='fb-head'>正解はこの人</div>");
+      var card = introCard(m, idx);
+      card.classList.add("flip-in");
+      fb.appendChild(card);
+      Sound.play("flip");
+      var next = document.createElement("button");
+      next.className = "btn btn-main btn-lg wide"; next.textContent = "次へ（メンバーチェンジ）";
+      next.addEventListener("click", showSubs);
+      fb.appendChild(next);
+      setTimeout(function () { card.scrollIntoView({ behavior: red ? "auto" : "smooth", block: "start" }); }, 80);
+    }, red ? 200 : ok ? 1500 : 1300);
+  }
+  /** ゴールの絵：正解はスウィッシュ、不正解はリングにはじかれる（SVG・CSS の動き） */
+  function hoopAnim(ok) {
+    var el = document.createElement("div");
+    el.className = "hoop-anim " + (ok ? "swish" : "miss");
+    var net = "";
+    for (var k = 0; k <= 6; k++) net += "<line x1='" + (60 + k * 13.3) + "' y1='62' x2='" + (72 + k * 9.3) + "' y2='100'/>";
+    el.innerHTML = "<svg viewBox='0 0 220 120' aria-hidden='true'>" +
+      "<rect class='hb' x='55' y='4' width='110' height='56' rx='5'/><rect class='hb-in' x='88' y='24' width='44' height='26'/>" +
+      "<g class='net'>" + net + "<line x1='64' y1='76' x2='156' y2='76'/><line x1='70' y1='90' x2='150' y2='90'/></g>" +
+      "<g class='ball-g'><circle class='hball' cx='110' cy='-26' r='15'/><path class='hball-l' d='M95 -26 H125 M110 -41 V-11'/></g>" +
+      "<ellipse class='rim' cx='110' cy='62' rx='52' ry='7'/></svg>";
+    return el;
+  }
+  /** 「+1,000」がカウントアップして、上のスコアへ飛んでいく */
+  function bonusFly(from, to) {
+    var num = $("bonus-num"), pill = $("half-score-num");
+    if (!num || !pill) return;
+    var red = reduceOn();
+    if (red) { num.textContent = "1,000"; pill.textContent = to.toLocaleString(); return; }
+    var t0 = performance.now(), k0 = -1;
+    (function step(now) {
+      var k = Math.min(1, (now - t0) / 600), v = Math.round(1000 * k / 10) * 10;
+      num.textContent = v.toLocaleString();
+      var tick = Math.floor(k * 10);
+      if (tick !== k0) { k0 = tick; Sound.play("count", tick); }
+      if (k < 1) return requestAnimationFrame(step);
+      // 飛ばす：数字の写しを上のスコアへ
+      var src = num.parentNode.getBoundingClientRect(), dst = pill.getBoundingClientRect(), app = $("app").getBoundingClientRect();
+      var fly = document.createElement("div");
+      fly.className = "bonus-fly"; fly.textContent = "+1,000";
+      fly.style.left = (src.left - app.left) + "px"; fly.style.top = (src.top - app.top) + "px";
+      $("app").appendChild(fly);
+      requestAnimationFrame(function () {
+        fly.style.transform = "translate(" + (dst.left - src.left) + "px," + (dst.top - src.top) + "px) scale(.6)";
+        fly.style.opacity = "0.2";
+      });
+      setTimeout(function () {
+        fly.remove(); Sound.play("coin");
+        pill.parentNode.classList.add("hit");
+        var s0 = performance.now();
+        (function up(n2) {
+          var kk = Math.min(1, (n2 - s0) / 450);
+          pill.textContent = Math.round(from + (to - from) * kk).toLocaleString();
+          if (kk < 1) requestAnimationFrame(up);
+        })(s0);
+      }, 520);
+    })(t0);
+  }
+  function showSubs() {
+    var subs = L.pickSubs(match.lineup, MEMBERS, S.data.appear, rng);
+    match.subs = subs;
+    var body = $("half-body");
+    body.innerHTML = "<div class='subs-title'>メンバーチェンジ</div>";
+    subs.forEach(function (s, i) {
+      S.data.appear[s.in.id] = (S.data.appear[s.in.id] || 0) + 1;
+      var c = S.card(s.in.id), isNew = !c.met;
+      c.met = true;
+      if (isNew) match.newCards.push(s.in.id);
+      match.played.push(s.in);
+      var row = document.createElement("div");
+      row.className = "sub-row"; row.style.animationDelay = (i * 0.3) + "s";
+      var out = document.createElement("div"); out.className = "sub-side out";
+      out.appendChild(G.styleRing(Faces.avatar(s.out, "64px"), s.slot));
+      out.insertAdjacentHTML("beforeend", "<div class='sub-tag'>OUT</div><div class='sub-name'>" + memberLine(s.out) + "</div>");
+      var arrow = document.createElement("div"); arrow.className = "sub-arrow"; arrow.textContent = "→";
+      var inn = document.createElement("div"); inn.className = "sub-side in";
+      inn.appendChild(G.styleRing(Faces.avatar(s.in, "64px"), s.slot));
+      inn.insertAdjacentHTML("beforeend", "<div class='sub-tag'>IN" + (isNew ? "・NEW" : "") + "</div><div class='kana'>" + esc(kanaOf(s.in)) + "</div><div class='sub-name'>" + memberLine(s.in) + "</div>");
+      row.appendChild(out); row.appendChild(arrow); row.appendChild(inn);
+      body.appendChild(row);
+    });
+    S.save();
+    var btn = document.createElement("button");
+    btn.className = "btn btn-main btn-xl wide"; btn.textContent = "後半スタート";
+    btn.addEventListener("click", function () {
+      G.applySubs(match.subs);
+      match.lineup = G.lineup.slice();
+      show("game");
+      requestAnimationFrame(function () { G.startHalf(2); });
+    });
+    body.appendChild(btn);
+    Sound.play("whistle");
+  }
+
+  /* ---------- 結果 ---------- */
+  function finishMatch() {
+    var res = G.result();
+    G.stop();
+    var d = S.data, st = d.stats;
+    var prevBest = st.best || 0, isRecord = res.score > prevBest;
+    st.plays++; st.best = Math.max(prevBest, res.score);
+    st.maxChain = Math.max(st.maxChain, res.maxChain);
+    st.maxCascade = Math.max(st.maxCascade, res.maxCascade);
+    st.fevers += res.fevers;
+    if (match.quizCorrect) st.quizCorrect++;
+    var now = new Date();
+    d.top.push({ score: res.score, date: now.getFullYear() + "/" + (now.getMonth() + 1) + "/" + now.getDate() });
+    d.top.sort(function (a, b) { return b.score - a.score; });
+    d.top = d.top.slice(0, 10);
+    // 経験値
+    var gains = [], seen = {};
+    match.played.forEach(function (m) {
+      if (seen[m.id]) return; seen[m.id] = true;
+      var c = S.card(m.id);
+      var before = L.levelFromExp(c.exp);
+      var add = (res.expGain[m.id] || 0) + (match.quizExp[m.id] || 0);
+      c.exp += add;
+      var after = L.levelFromExp(c.exp);
+      gains.push({ m: m, add: add, lv: after, up: after > before, isNew: match.newCards.indexOf(m.id) >= 0 });
+    });
+    // 称号
+    var titles = L.evalTitles(d, MEMBERS);
+    var newTitles = titles.filter(function (t) { return d.titles.indexOf(t) < 0; });
+    d.titles = titles;
+    S.save();
+    // MVP＝今日いちばん消した人
+    var mvp = null, mvpN = -1;
+    match.played.forEach(function (m) { var n = res.perMember[m.id] || 0; if (n > mvpN) { mvp = m; mvpN = n; } });
+    if (mvpN <= 0) mvp = null;   // 1 つも消していないときは MVP を出さない
+    renderResult(res, { isRecord: isRecord, gains: gains, newTitles: newTitles, mvp: mvp, mvpN: mvpN });
+    show("result");
+    if (isRecord) { Sound.play("record"); domConfetti(80); } else domConfetti(30);
+  }
+
+  function renderResult(res, info) {
+    var body = $("result-body"), m = info.mvp;
+    var h = "<div class='res-head'>試合終了</div>";
+    h += "<div class='res-score'><small>スコア</small><b id='res-score-num'>0</b></div>";
+    if (info.isRecord) {
+      h += "<div class='new-record'><div class='nr-balto' id='nr-balto'></div><div class='nr-text'>NEW RECORD!<small>自己ベスト更新</small></div></div>";
+    } else {
+      h += "<div class='res-best'>自己ベスト " + S.data.stats.best.toLocaleString() + " 点</div>";
+    }
+    h += "<div class='res-stats'><div><small>最大チェーン</small><b>" + res.maxChain + "</b></div><div><small>最大連鎖</small><b>" + res.maxCascade + "</b></div><div><small>クイズ</small><b>" + (match.quizCorrect ? "正解" : "−") + "</b></div></div>";
+    if (m) {
+      var hasT = !!(TRIVIA[m.id] && TRIVIA[m.id].length);
+      h += "<div class='mvp" + (hasT ? " tappable" : "") + "'" + (hasT ? " data-act='mvp-more' role='button'" : "") + "><div class='mvp-label'>本日の MVP</div><div class='mvp-av' id='mvp-av'></div>" +
+        "<div class='kana'>" + esc(kanaOf(m)) + "</div><div class='mvp-name'>" + memberLine(m) + "</div>" +
+        "<div class='sub'>" + memberSub(m) + "</div>" +
+        "<div class='mvp-n'>" + Math.max(0, info.mvpN) + "個 消去</div>" +
+        triviaHtml(m, 0) +
+        (hasT && TRIVIA[m.id].length > 1 ? "<div class='mvp-more'>タップでほかのプチ情報 ›</div>" : "") + "</div>";
+      match.mvp = m;
+    }
+    if (res.score >= COUPON_SCORE) {
+      h += "<button class='btn btn-gold btn-lg wide' data-act='coupon'>🎟 来場クーポンを受け取る</button>";
+    } else {
+      h += "<div class='coupon-hint'>" + COUPON_SCORE.toLocaleString() + "点以上で来場クーポン（あと <b>" + (COUPON_SCORE - res.score).toLocaleString() + "</b> 点）</div>";
+    }
+    h += "<div class='res-sec'>獲得した経験値</div><div class='gain-list' id='gain-list'></div>";
+    if (info.newTitles.length) {
+      h += "<div class='res-sec'>称号を獲得</div><div class='title-badges'>" + info.newTitles.map(function (id) {
+        var t = L.TITLES.filter(function (x) { return x.id === id; })[0];
+        return "<div class='badge got'><b>🏅 " + esc(t.name) + "</b><small>" + esc(t.desc) + "</small></div>";
+      }).join("") + "</div>";
+    }
+    if (m) {
+      var who = m.type === "player" ? esc(m.name) + " 選手" : m.type === "mascot" ? esc(m.name) :
+        m.type === "crew" ? esc(TEAM) + " の " + esc(m.name) + " さん" : esc(m.name) + " さん";
+      h += "<div class='go-stadium'>本日の MVP<br><b>" + who + "</b> に<br>会場で会いに行こう！</div>";
+    }
+    h += gameCard("次のホームゲーム");
+    body.innerHTML = h;
+    if (m) $("mvp-av").appendChild(Faces.avatar(m, "120px", "#ED6D00"));
+    var balto = byId.m1;
+    if (info.isRecord && balto) $("nr-balto").appendChild(Faces.avatar(balto, "76px", "#ED6D00"));
+    var gl = $("gain-list");
+    info.gains.forEach(function (gn) {
+      var row = document.createElement("div"); row.className = "gain";
+      row.appendChild(Faces.avatar(gn.m, "44px"));
+      row.insertAdjacentHTML("beforeend", "<div class='gain-name'>" + memberLine(gn.m) + "</div>" +
+        "<div class='gain-exp'>+" + gn.add + "<small>EXP</small></div>" +
+        "<div class='gain-lv'>Lv" + gn.lv + (gn.up ? " <em>UP!</em>" : "") + (gn.isNew ? " <em class='nw'>NEW</em>" : "") + "</div>");
+      gl.appendChild(row);
+    });
+    countUp($("res-score-num"), res.score);
+    match.lastScore = res.score;
+  }
+  function countUp(el, to) {
+    if (S.data.settings.reduceMotion) { el.textContent = to.toLocaleString(); return; }
+    var t0 = performance.now(), dur = 900;
+    (function step(now) {
+      var k = Math.min(1, (now - t0) / dur), v = Math.round(to * (1 - Math.pow(1 - k, 3)));
+      el.textContent = v.toLocaleString();
+      if (k < 1) requestAnimationFrame(step);
+    })(t0);
+  }
+
+  /** 画面全体にふる紙ふぶき（DOM・点滅なし） */
+  function domConfetti(n) {
+    if (S.data.settings.reduceMotion) n = Math.ceil(n / 5);
+    var app = $("app"), colors = ["#ED6D00", "#FF9A3C", "#8E8E96", "#fff", "#ED6D00"];
+    for (var i = 0; i < n; i++) {
+      var p = document.createElement("i");
+      p.className = "confetti";
+      p.style.left = (Math.random() * 100) + "%";
+      p.style.background = colors[i % colors.length];
+      p.style.animationDuration = (1.6 + Math.random() * 1.4) + "s";
+      p.style.animationDelay = (Math.random() * 0.4) + "s";
+      p.style.setProperty("--dx", ((Math.random() - 0.5) * 120) + "px");
+      app.appendChild(p);
+      setTimeout(function (el) { el.remove(); }.bind(null, p), 3600);
+    }
+  }
+
+  /* ---------- クーポン（見本） ---------- */
+  function renderCoupon() {
+    var now = new Date();
+    $("coupon-body").innerHTML =
+      "<div class='coupon'><div class='coupon-stamp'>見本</div>" +
+      "<img src='assets/logo.png' alt='' draggable='false'>" +
+      "<div class='coupon-title'>来場クーポン</div>" +
+      "<div class='coupon-gift'>会場でこの画面をご提示ください<br><b>オリジナルステッカー プレゼント</b></div>" +
+      "<div class='coupon-meta'>" + now.getFullYear() + "/" + (now.getMonth() + 1) + "/" + now.getDate() + (match && match.lastScore ? "・" + match.lastScore.toLocaleString() + " 点" : "") + "</div>" +
+      "<div class='sample-note'>※ これは見本です。実際にはご利用いただけません。</div></div>" + gameCard();
+  }
+
+  /* ---------- カード ---------- */
+  function stars(lv) { var s = ""; for (var i = 1; i <= 5; i++) s += i <= lv ? "★" : "☆"; return s; }
+  function renderCards() {
+    var grid = $("card-grid");
+    grid.innerHTML = "";
+    var n = metCount();
+    $("cards-count").textContent = n + " / " + MEMBERS.length + (n === MEMBERS.length ? " コンプリート！" : "");
+    MEMBERS.forEach(function (m) {
+      var c = S.card(m.id), lv = c.met ? L.levelFromExp(c.exp) : 0;
+      var el = document.createElement("button");
+      el.className = "card-mini lv" + lv + (c.met ? "" : " locked");
+      if (c.met) {
+        el.appendChild(Faces.avatar(m, "100%"));
+        el.insertAdjacentHTML("beforeend", "<div class='cm-name'>" + (m.type === "player" ? "<span class='num'>#" + m.number + "</span><br>" : "<span class='role'>" + esc(L.shortRole(m)) + "</span><br>") + esc(m.name) + "</div><div class='cm-stars'>" + stars(lv) + "</div>");
+        el.addEventListener("click", function () { openCard(m); });
+      } else {
+        el.innerHTML = "<div class='avatar avatar-q'>？</div><div class='cm-name'>未獲得</div>";
+        el.disabled = true;
+      }
+      grid.appendChild(el);
+    });
+  }
+  function openCard(m) {
+    var c = S.card(m.id), lv = L.levelFromExp(c.exp), nx = L.nextLevelExp(c.exp);
+    var wrap = $("card-big");
+    wrap.innerHTML = "";
+    var card = document.createElement("div");
+    card.className = "card-big lv" + lv;
+    var front = document.createElement("div"); front.className = "cb-face cb-front";
+    front.appendChild(Faces.photoBox(m));
+    var prevExp = L.LEVEL_EXP[lv - 1] || 0;
+    var ratio = nx ? (c.exp - prevExp) / (nx - prevExp) : 1;
+    front.insertAdjacentHTML("beforeend",
+      "<div class='cb-info'><div class='kana'>" + esc(kanaOf(m)) + "</div><div class='cb-name'>" + memberLine(m) + "</div>" +
+      "<div class='sub'>" + (m.type === "player" ? "" : esc(m.role || "")) + "</div>" +
+      "<div class='cb-lv'>Lv" + lv + " <span>" + stars(lv) + "</span></div>" +
+      "<div class='cb-exp'><i style='transform:scaleX(" + Math.min(1, ratio) + ")'></i></div>" +
+      "<div class='cb-next'>" + (nx ? "次のレベルまで あと " + (nx - c.exp) + " EXP" : "レベル MAX") + "</div></div>");
+    var back = document.createElement("div"); back.className = "cb-face cb-back";
+    var p = m.profile || {};
+    function item(label, val, need) {
+      if (val == null || val === "") return "";   // 情報の無い項目は出さない
+      if (lv < need) return "<div class='pf locked'><span>" + label + "</span><b>Lv" + need + " で公開</b></div>";
+      return "<div class='pf'><span>" + label + "</span><b>" + esc(val == null || val === "" ? "−" : val) + "</b></div>";
+    }
+    var bh = "<div class='cb-back-title'>" + esc(m.name) + "</div>";
+    if (m.type === "player") {
+      bh += item("ポジション", m.position, 2) + item("英字名", m.en, 2) +
+        item("身長", p.height, 3) + item("体重", p.weight, 3) + item("生年月日", p.birthday, 3) +
+        item("出身地", p.birthplace, 3) + item("出身校", p.school, 3);
+    } else {
+      bh += item("役職", m.role, 1);
+      if (m.type === "crew") bh += item("チーム", TEAM, 1);
+      else bh += item("英字名", m.en, 2);
+      bh += item(m.type === "mascot" ? "誕生日" : "生年月日", p.birthday, 3) + item("出身地", p.birthplace, 3) + item("出身校", p.school, 3);
+    }
+    bh += triviaHtml(m, "all", "in-card");
+    if (m.photoMissing) bh += "<div class='small-note'>写真準備中</div>";
+    back.innerHTML = bh;
+    card.appendChild(front); card.appendChild(back);
+    wrap.appendChild(card);
+    var row = document.createElement("div"); row.className = "cb-buttons";
+    row.innerHTML = "<button class='btn btn-sub btn-lg' data-act='card-flip'>裏面を見る</button><button class='btn btn-main btn-lg' data-act='modal-close'>閉じる</button>";
+    wrap.appendChild(row);
+    $("modal-card").hidden = false;
+  }
+
+  /* ---------- 記録 ---------- */
+  function renderRecords() {
+    var d = S.data, st = d.stats;
+    var h = "<div class='rec-best'><small>自己ベスト</small><b>" + (st.best || 0).toLocaleString() + "</b><small>点</small></div>";
+    h += "<div class='res-stats'><div><small>最大チェーン</small><b>" + st.maxChain + "</b></div><div><small>最大連鎖</small><b>" + st.maxCascade + "</b></div><div><small>プレイ回数</small><b>" + st.plays + "</b></div></div>";
+    h += "<div class='res-sec'>ハイスコア TOP10</div><ol class='top-list'>";
+    if (!d.top.length) h += "<li class='empty'>まだ記録がありません</li>";
+    d.top.forEach(function (t, i) { h += "<li><span class='rk'>" + (i + 1) + "</span><b>" + t.score.toLocaleString() + "</b><small>" + esc(t.date) + "</small></li>"; });
+    h += "</ol><div class='res-sec'>称号（" + L.TITLES.filter(function (t) { return d.titles.indexOf(t.id) >= 0; }).length + " / " + L.TITLES.length + "）</div><div class='title-badges'>";
+    L.TITLES.forEach(function (t) {
+      var got = d.titles.indexOf(t.id) >= 0;
+      h += "<div class='badge " + (got ? "got" : "") + "'><b>" + (got ? "🏅 " : "🔒 ") + esc(t.name) + "</b><small>" + esc(t.desc) + "</small></div>";
+    });
+    h += "</div>";
+    $("records-body").innerHTML = h;
+  }
+
+  /* ---------- 一時停止 ---------- */
+  function pauseGame() {
+    if (current !== "game") return;
+    if (G.pause()) { $("modal-pause").hidden = false; Sound.stopBgm(); }
+  }
+  function resumeGame() {
+    $("modal-pause").hidden = true; G.resume();
+    if (S.data.settings.sound) Sound.startBgm();
+  }
+
+  /* ---------- ボタン ---------- */
+  var actions = {
+    "title-play": function () { startMatch(); },
+    "play": function () { startMatch(); },
+    "go-home": function () { show("home"); },
+    "go-cards": function () { show("cards"); },
+    "go-records": function () { show("records"); },
+    "go-settings": function () { show("settings"); },
+    "go-howto": function () { afterHowto = current === "settings" ? "settings" : "home"; show("howto"); },
+    "howto-next": function () {
+      S.data.seenHowto = true; S.save();
+      var to = afterHowto; afterHowto = null;
+      if (to === "play") startMatch(); else show(to || "home");
+    },
+    "tipoff-start": function () {
+      show("game");
+      requestAnimationFrame(function () {
+        G.start(match.lineup, { reduce: reduceOn() });
+        G.startHalf(1);
+      });
+    },
+    "sound-toggle": function () {
+      S.data.settings.sound = !S.data.settings.sound; S.save(); applySettings();
+      if (S.data.settings.sound) Sound.play("tap");
+    },
+    "pause": function () { pauseGame(); },
+    "resume": function () { resumeGame(); },
+    "restart": function () { $("modal-pause").hidden = true; G.stop(); if (S.data.settings.sound) Sound.startBgm(); startMatch(); },
+    "quit": function () { $("modal-pause").hidden = true; G.stop(); if (S.data.settings.sound) Sound.startBgm(); show("home"); },
+    "reset-ask": function () { $("modal-confirm").hidden = false; },
+    "reset-do": function () { S.reset(); applySettings(); $("modal-confirm").hidden = true; toast("データを消去しました"); renderSettings(); },
+    "modal-close": function () { $("modal-confirm").hidden = true; $("modal-card").hidden = true; },
+    "mvp-more": function () {
+      var m = match && match.mvp; if (!m) return;
+      var wrap = $("card-big"); wrap.innerHTML = "";
+      var card = introCard(m, "all"); card.classList.add("in-modal");
+      wrap.appendChild(card);
+      wrap.insertAdjacentHTML("beforeend", "<div class='cb-buttons'><button class='btn btn-main btn-lg' data-act='modal-close'>閉じる</button></div>");
+      $("modal-card").hidden = false;
+    },
+    "card-flip": function (el) {
+      var c = document.querySelector(".card-big"); if (!c) return;
+      c.classList.toggle("flipped");
+      if (el) el.textContent = c.classList.contains("flipped") ? "表面を見る" : "裏面を見る";
+    },
+    "coupon": function () { renderCoupon(); show("coupon"); },
+    "back-result": function () { show("result"); }
+  };
+  document.addEventListener("click", function (e) {
+    var el = e.target.closest("[data-act]");
+    if (!el) return;
+    var fn = actions[el.getAttribute("data-act")];
+    if (fn) { e.preventDefault(); Sound.unlock(); fn(el); }
+  });
+  $("modal-card").addEventListener("click", function (e) { if (e.target.id === "modal-card") $("modal-card").hidden = true; });
+
+  /* ---------- ブラウザらしい動きを止める ---------- */
+  document.addEventListener("touchmove", function (e) {
+    if (!e.target.closest(".scroll, .in-modal, .cb-back")) e.preventDefault();
+  }, { passive: false });
+  ["gesturestart", "gesturechange", "gestureend"].forEach(function (t) {
+    document.addEventListener(t, function (e) { e.preventDefault(); }, { passive: false });
+  });
+  var lastTouchEnd = 0;
+  document.addEventListener("touchend", function (e) {
+    var now = Date.now();
+    if (now - lastTouchEnd < 320 && !e.target.closest("input,label,a")) e.preventDefault(); // ダブルタップ拡大を止める
+    lastTouchEnd = now;
+  }, { passive: false });
+  document.addEventListener("dragstart", function (e) { e.preventDefault(); });
+  document.addEventListener("contextmenu", function (e) { if (!e.target.closest("a")) e.preventDefault(); });
+
+  /* 画面を離れたら自動で一時停止 */
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) {
+      if (!(DEBUG && /[?&]noautopause=1/.test(location.search))) pauseGame();
+      Sound.stopBgm();
+    } else if (S.data.settings.sound && $("modal-pause").hidden) {
+      Sound.startBgm();
+    }
+  });
+
+  /* ---------- 起動 ---------- */
+  S.load();
+  G.init();
+  G.onHalfEnd = function (half) {
+    if (half === 1) startHalftime(); else finishMatch();
+  };
+  document.querySelectorAll("img").forEach(function (im) {
+    im.draggable = false;
+    im.addEventListener("error", function () { im.style.visibility = "hidden"; });
+  });
+  // 保存された設定が「音オン」でも、ブラウザの制限で最初の操作までは鳴らせない
+  document.body.classList.toggle("reduce", reduceOn());
+  G.vibrate = !!S.data.settings.vibrate;
+  G.reduce = reduceOn();
+  soundLabels();
+  if (S.data.settings.sound) {
+    document.addEventListener("pointerdown", function once() {
+      document.removeEventListener("pointerdown", once);
+      applySettings();
+    });
+  }
+
+  Faces.init(MEMBERS, function () { document.body.classList.add("ready"); });
+  show("title");
+
+  if (DEBUG) {
+    var panel = $("debug-panel");
+    panel.hidden = false;
+    panel.innerHTML = "<button data-d='c7'>縦7列</button><button data-d='ball'>ボール</button><button data-d='big'>ダンク</button><button data-d='cas'>3連鎖</button><button data-d='t3'>残り3秒</button><button data-d='fv'>ブースト</button>";
+    panel.addEventListener("click", function (e) {
+      var d = e.target.getAttribute("data-d");
+      if (d === "c7") G.debug.column(7);
+      if (d === "ball") G.debug.ball(false);
+      if (d === "big") G.debug.ball(true);
+      if (d === "t3") G.debug.time(3000);
+      if (d === "fv") G.debug.fever();
+      if (d === "cas") G.debug.cascade();
+    });
+  }
+  window.OVP = { Game: G, Store: S, show: show, actions: actions, match: function () { return match; } };
+})();

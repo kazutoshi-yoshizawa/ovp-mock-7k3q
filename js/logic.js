@@ -1,0 +1,523 @@
+/* 盤面とルールのロジック（DOM に頼らない）。ブラウザでは window.Logic、node では module.exports。 */
+(function (root) {
+  "use strict";
+  var L = {};
+
+  L.ROWS = 7;
+  L.COLS = 6;
+  L.SLOTS = 5;               // 1 試合に出る人数＝コマの種類
+  L.BALL_MIN = 7;            // これ以上つなぐとボール
+  L.BIG_BALL_MIN = 10;       // これ以上で大きなボール（ダンク）
+  L.MIN_CHAIN = 3;
+  L.BALL_FACE_POINT = 80;    // ボールで消えた顔 1 つの点（仕様に数値が無いのでこちらで決定）
+  L.COMBO_WINDOW = 2000;     // ms
+  L.FEVER_MAX = 30;          // フィーバーゲージ満タン＝消した数
+  L.FEVER_TIME = 8000;       // ms
+  L.LEVEL_EXP = [0, 20, 60, 150, 300]; // レベル 1〜5 に必要な経験値
+
+  /* ---------- 乱数 ---------- */
+  L.rng = function (seed) {
+    var s = (seed === undefined ? (Date.now() ^ (Math.random() * 1e9)) : seed) >>> 0;
+    return function () {
+      s = (s + 0x6D2B79F5) >>> 0;
+      var t = s;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  };
+  function ri(rng, n) { return Math.floor(rng() * n); }
+  L.shuffleArray = function (arr, rng) {
+    for (var i = arr.length - 1; i > 0; i--) {
+      var j = ri(rng, i + 1); var t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+    }
+    return arr;
+  };
+
+  /* ---------- コマ ---------- */
+  L.face = function (slot) { return { t: "f", s: slot }; };
+  L.ball = function (big) { return { t: "b", big: !!big }; };
+  L.isFace = function (c) { return !!c && c.t === "f"; };
+  L.isBall = function (c) { return !!c && c.t === "b"; };
+
+  L.emptyGrid = function (rows, cols) {
+    var g = [];
+    for (var r = 0; r < rows; r++) { g.push(new Array(cols).fill(null)); }
+    return g;
+  };
+  L.at = function (g, p) {
+    if (p.r < 0 || p.c < 0 || p.r >= g.length || p.c >= g[0].length) return null;
+    return g[p.r][p.c];
+  };
+
+  /** たて・よこ・ななめのとなり */
+  L.isAdj = function (a, b) {
+    var dr = Math.abs(a.r - b.r), dc = Math.abs(a.c - b.c);
+    return (dr > 0 || dc > 0) && dr <= 1 && dc <= 1;
+  };
+  function samePos(a, b) { return a.r === b.r && a.c === b.c; }
+  function inPath(path, p) {
+    for (var i = 0; i < path.length; i++) if (samePos(path[i], p)) return true;
+    return false;
+  }
+
+  /**
+   * なぞりの更新。新しい path を返す（変化がなければ同じ配列）。
+   * - 1 つ前のマスに戻ると最後を取り消す
+   * - となり・同じ顔・まだ通っていないマスなら伸ばす
+   */
+  L.extendPath = function (g, path, p) {
+    var cell = L.at(g, p);
+    if (path.length === 0) {
+      return L.isFace(cell) ? [{ r: p.r, c: p.c }] : path;
+    }
+    var last = path[path.length - 1];
+    if (samePos(last, p)) return path;
+    if (path.length >= 2 && samePos(path[path.length - 2], p)) {
+      return path.slice(0, path.length - 1);
+    }
+    if (inPath(path, p)) return path;
+    if (!L.isAdj(last, p)) return path;
+    var first = L.at(g, path[0]);
+    if (!L.isFace(cell) || cell.s !== first.s) return path;
+    return path.concat([{ r: p.r, c: p.c }]);
+  };
+
+  L.pathValid = function (g, path) {
+    if (path.length < L.MIN_CHAIN) return false;
+    var first = L.at(g, path[0]);
+    if (!L.isFace(first)) return false;
+    for (var i = 0; i < path.length; i++) {
+      var c = L.at(g, path[i]);
+      if (!L.isFace(c) || c.s !== first.s) return false;
+      if (i > 0 && !L.isAdj(path[i - 1], path[i])) return false;
+      for (var j = 0; j < i; j++) if (samePos(path[j], path[i])) return false;
+    }
+    return true;
+  };
+
+  /* ---------- つなげる場所さがし ---------- */
+  function neighbors(g, p) {
+    var out = [];
+    for (var dr = -1; dr <= 1; dr++) for (var dc = -1; dc <= 1; dc++) {
+      if (!dr && !dc) continue;
+      var q = { r: p.r + dr, c: p.c + dc };
+      if (q.r >= 0 && q.c >= 0 && q.r < g.length && q.c < g[0].length) out.push(q);
+    }
+    return out;
+  }
+
+  /** 同じ顔で 8 方向につながったかたまり（大きい順） */
+  L.components = function (g) {
+    var rows = g.length, cols = g[0].length;
+    var seen = L.emptyGrid(rows, cols), comps = [];
+    for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) {
+      var cell = g[r][c];
+      if (seen[r][c] || !L.isFace(cell)) continue;
+      var comp = [], stack = [{ r: r, c: c }]; seen[r][c] = true;
+      while (stack.length) {
+        var p = stack.pop(); comp.push(p);
+        neighbors(g, p).forEach(function (q) {
+          var qc = g[q.r][q.c];
+          if (!seen[q.r][q.c] && L.isFace(qc) && qc.s === cell.s) { seen[q.r][q.c] = true; stack.push(q); }
+        });
+      }
+      comps.push({ slot: cell.s, cells: comp });
+    }
+    comps.sort(function (a, b) { return b.cells.length - a.cells.length; });
+    return comps;
+  };
+
+  /** 3 つ以上つながったかたまりがあるか（3 点のつながりは必ず一筆でなぞれる） */
+  L.hasChainMove = function (g) {
+    var comps = L.components(g);
+    return comps.length > 0 && comps[0].cells.length >= L.MIN_CHAIN;
+  };
+  L.hasBall = function (g) {
+    for (var r = 0; r < g.length; r++) for (var c = 0; c < g[0].length; c++) if (L.isBall(g[r][c])) return true;
+    return false;
+  };
+  /** 「手づまり」＝なぞってつなげる場所がない（ボールがあっても顔のつながりが無ければまぜ直す） */
+  L.isStuck = function (g) { return !L.hasChainMove(g); };
+
+  /** ヒント用：なぞれる道を 1 本返す（できるだけ長く、最大 maxLen）。なければ null。 */
+  L.findHint = function (g, maxLen) {
+    maxLen = maxLen || 5;
+    var comps = L.components(g);
+    for (var k = 0; k < comps.length; k++) {
+      var comp = comps[k];
+      if (comp.cells.length < L.MIN_CHAIN) break;
+      var target = Math.min(maxLen, comp.cells.length);
+      var best = null, steps = 0;
+      for (var i = 0; i < comp.cells.length && steps < 4000; i++) {
+        var stack = [[comp.cells[i]]];
+        while (stack.length && steps < 4000) {
+          steps++;
+          var path = stack.pop();
+          if (!best || path.length > best.length) best = path;
+          if (best.length >= target) return best;
+          var last = path[path.length - 1];
+          neighbors(g, last).forEach(function (q) {
+            var qc = g[q.r][q.c];
+            if (L.isFace(qc) && qc.s === comp.slot && !inPath(path, q)) stack.push(path.concat([q]));
+          });
+        }
+      }
+      if (best && best.length >= L.MIN_CHAIN) return best;
+    }
+    return null;
+  };
+
+  /* ---------- 盤面づくり・まぜ直し ---------- */
+  /** 新しい盤面。必ず 3 つ以上つながる場所がある */
+  L.newBoard = function (rng, nSlots, rows, cols) {
+    rows = rows || L.ROWS; cols = cols || L.COLS; nSlots = nSlots || L.SLOTS;
+    var g = L.emptyGrid(rows, cols);
+    L.refill(g, rng, nSlots, 0.3);
+    L.ensureMove(g, rng, nSlots);
+    return g;
+  };
+
+  /** つなげる場所が無ければまぜ直す。返り値：まぜ直したら true */
+  L.ensureMove = function (g, rng, nSlots) {
+    if (L.hasChainMove(g)) return false;
+    L.shuffle(g, rng, nSlots);
+    return true;
+  };
+
+  /** 顔の位置をまぜる（ボールはそのまま）。必ずつなげる場所ができる */
+  L.shuffle = function (g, rng) {
+    var rows = g.length, cols = g[0].length, pos = [], faces = [];
+    for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) {
+      if (L.isFace(g[r][c])) { pos.push({ r: r, c: c }); faces.push(g[r][c]); }
+    }
+    for (var tries = 0; tries < 30; tries++) {
+      L.shuffleArray(faces, rng);
+      for (var i = 0; i < pos.length; i++) g[pos[i].r][pos[i].c] = faces[i];
+      if (L.hasChainMove(g)) return g;
+    }
+    // どうしても無いとき：いちばん下の段の左 3 マスを同じ顔にそろえる
+    var R = rows - 1;
+    for (var k = 0; k < 3; k++) {
+      if (L.isFace(g[R][k])) g[R][k].s = 0; else g[R][k] = L.face(0);
+    }
+    return g;
+  };
+
+  /* ---------- 消す ---------- */
+  /**
+   * なぞった道を消す。7 個以上なら最後のマスにボールを置く。
+   * 返り値 { n, slot, removed:[{r,c,cell}], ball:{r,c,cell}|null }。無効な道なら null。
+   */
+  L.clearChain = function (g, path) {
+    if (!L.pathValid(g, path)) return null;
+    var slot = L.at(g, path[0]).s, removed = [];
+    path.forEach(function (p) { removed.push({ r: p.r, c: p.c, cell: g[p.r][p.c] }); g[p.r][p.c] = null; });
+    var ball = null, n = path.length;
+    if (n >= L.BALL_MIN) {
+      var last = path[n - 1];
+      var b = L.ball(n >= L.BIG_BALL_MIN);
+      g[last.r][last.c] = b;
+      ball = { r: last.r, c: last.c, cell: b };
+    }
+    return { n: n, slot: slot, removed: removed, ball: ball };
+  };
+
+  /** ボールが消す範囲：ふつう＝まわり 3×3、大きい＝十字（その行と列ぜんぶ） */
+  L.ballArea = function (g, p, big) {
+    var rows = g.length, cols = g[0].length, out = [];
+    if (big) {
+      for (var c = 0; c < cols; c++) if (c !== p.c) out.push({ r: p.r, c: c });
+      for (var r = 0; r < rows; r++) if (r !== p.r) out.push({ r: r, c: p.c });
+    } else {
+      neighbors(g, p).forEach(function (q) { out.push(q); });
+    }
+    return out;
+  };
+
+  /**
+   * ボールを使う。巻きこまれたボールは次の波で発動（＝連鎖）。
+   * 返り値 { waves:[{ balls:[{r,c,big}], faces:[{r,c,cell}] }], cascade: 波の数 }
+   */
+  L.explodeBall = function (g, p) {
+    var start = L.at(g, p);
+    if (!L.isBall(start)) return null;
+    var waves = [], current = [{ r: p.r, c: p.c, big: start.big, cell: start }];
+    g[p.r][p.c] = null;
+    while (current.length) {
+      var wave = { balls: current, faces: [] }, next = [];
+      current.forEach(function (b) {
+        L.ballArea(g, b, b.big).forEach(function (q) {
+          var cell = g[q.r][q.c];
+          if (!cell) return;
+          g[q.r][q.c] = null;
+          if (L.isBall(cell)) next.push({ r: q.r, c: q.c, big: cell.big, cell: cell });
+          else wave.faces.push({ r: q.r, c: q.c, cell: cell });
+        });
+      });
+      waves.push(wave);
+      current = next;
+    }
+    return { waves: waves, cascade: waves.length };
+  };
+
+  /* ---------- 落とす・補充 ---------- */
+  /** 下へつめる。返り値 [{cell, c, from, to}] */
+  L.applyGravity = function (g) {
+    var rows = g.length, cols = g[0].length, moves = [];
+    for (var c = 0; c < cols; c++) {
+      var write = rows - 1;
+      for (var r = rows - 1; r >= 0; r--) {
+        var cell = g[r][c];
+        if (!cell) continue;
+        if (r !== write) { g[write][c] = cell; g[r][c] = null; moves.push({ cell: cell, c: c, from: r, to: write }); }
+        write--;
+      }
+    }
+    return moves;
+  };
+
+  /**
+   * 空きを上から補充。friendly の確率で真下の顔と同じにして、つながりやすくする。
+   * 返り値 [{r,c,cell,drop}]（drop＝何マス上から落ちてくるか）
+   */
+  L.refill = function (g, rng, nSlots, friendly) {
+    var rows = g.length, cols = g[0].length, added = [];
+    friendly = friendly || 0;
+    for (var c = 0; c < cols; c++) {
+      var empties = 0;
+      for (var r = 0; r < rows; r++) if (!g[r][c]) empties++;
+      for (var r2 = rows - 1; r2 >= 0; r2--) {
+        if (g[r2][c]) continue;
+        var below = r2 + 1 < rows ? g[r2 + 1][c] : null;
+        var slot = (L.isFace(below) && rng() < friendly) ? below.s : ri(rng, nSlots);
+        var cell = L.face(slot);
+        g[r2][c] = cell;
+        added.push({ r: r2, c: c, cell: cell, drop: empties });
+      }
+    }
+    return added;
+  };
+
+  /* ---------- 点数 ---------- */
+  /** 1 コマの点：3 個＝100、以降 1 個ごとに＋50 */
+  L.piecePoint = function (n) { return 100 + 50 * Math.max(0, n - 3); };
+  L.chainPoints = function (n) { return n < L.MIN_CHAIN ? 0 : n * L.piecePoint(n); };
+  /** 連鎖の倍率：1 波目 ×1、2 波目 ×1.5、3 波目 ×2 … */
+  L.cascadeMult = function (waveIndex) { return 1 + 0.5 * waveIndex; };
+  /** コンボ倍率：1 コンボ目 ×1 から 0.1 ずつ、最大 ×2 */
+  L.comboMult = function (combo) { return Math.min(2, 1 + 0.1 * Math.max(0, combo - 1)); };
+  L.ballPoints = function (result) {
+    var sum = 0;
+    result.waves.forEach(function (w, i) { sum += w.faces.length * L.BALL_FACE_POINT * L.cascadeMult(i); });
+    return sum;
+  };
+  /** 最終的な点（10 点単位） */
+  L.finalScore = function (base, opts) {
+    opts = opts || {};
+    var m = L.comboMult(opts.combo || 1) * (opts.fever ? 2 : 1) * (opts.buzzer ? 1.5 : 1);
+    return Math.round(base * m / 10) * 10;
+  };
+  /** コンボ数の更新（前の消しから 2 秒以内なら +1） */
+  L.nextCombo = function (prevCombo, lastTime, now) {
+    if (lastTime != null && now - lastTime <= L.COMBO_WINDOW) return prevCombo + 1;
+    return 1;
+  };
+
+  /* ---------- カード ---------- */
+  L.levelFromExp = function (exp) {
+    var lv = 1;
+    for (var i = 0; i < L.LEVEL_EXP.length; i++) if (exp >= L.LEVEL_EXP[i]) lv = i + 1;
+    return lv;
+  };
+  L.nextLevelExp = function (exp) {
+    for (var i = 0; i < L.LEVEL_EXP.length; i++) if (exp < L.LEVEL_EXP[i]) return L.LEVEL_EXP[i];
+    return null;
+  };
+
+  /* ---------- 出る人 ---------- */
+  function leastFirst(list, counts, rng) {
+    return list.map(function (m) { return { m: m, k: (counts[m.id] || 0) + rng() * 0.9 }; })
+      .sort(function (a, b) { return a.k - b.k; })
+      .map(function (x) { return x.m; });
+  }
+  /** ゲームに出す人だけ（inGame が false の人はどこにも出さない） */
+  L.gameMembers = function (members) { return members.filter(function (m) { return m.inGame !== false; }); };
+  L.isCrew = function (m) { return m.type === "crew"; };
+
+  /** 選手 4 人＋「ヘッドコーチ・バルト・クルー」から 1 人。まだあまり出ていない人を優先 */
+  L.pickLineup = function (members, counts, rng) {
+    members = L.gameMembers(members);
+    var players = members.filter(function (m) { return m.type === "player"; });
+    var others = members.filter(function (m) { return m.type !== "player"; });
+    var lineup = leastFirst(players, counts, rng).slice(0, 4).concat(leastFirst(others, counts, rng).slice(0, 1));
+    return L.shuffleArray(lineup, rng);
+  };
+  /** ハーフタイムで 2 人交代。同じ区分（選手↔選手、HC・バルト・クルー↔HC・バルト・クルー。クルーは盤面に 1 人まで）から */
+  L.pickSubs = function (lineup, members, counts, rng) {
+    members = L.gameMembers(members);
+    var idx = L.shuffleArray(lineup.map(function (_, i) { return i; }), rng).slice(0, 2);
+    var used = {}; lineup.forEach(function (m) { used[m.id] = true; });
+    var subs = [];
+    idx.forEach(function (i) {
+      var isPlayer = lineup[i].type === "player";
+      // クルーは同時に盤面に 1 人まで（ほかの枠にクルーがいるなら入れない）
+      var crewElsewhere = lineup.some(function (x, k) { return k !== i && L.isCrew(x); }) ||
+        subs.some(function (s) { return L.isCrew(s.in); });
+      var pool = members.filter(function (m) {
+        if (used[m.id] || (m.type === "player") !== isPlayer) return false;
+        return !(crewElsewhere && L.isCrew(m));
+      });
+      if (!pool.length) return;
+      var pick = leastFirst(pool, counts, rng)[0];
+      used[pick.id] = true;
+      subs.push({ slot: i, out: lineup[i], in: pick });
+    });
+    return subs;
+  };
+
+  /* ---------- 役職の短い札 ---------- */
+  L.shortRole = function (m) {
+    if (m.type === "mascot") return "マスコット";
+    if (m.type === "crew") return "クルー";
+    var r = m.role || "";
+    if (/ゼネラルマネージャー|GM/.test(r)) return "GM";
+    if (/^ヘッドコーチ/.test(r)) return "HC";
+    if (/アシスタントヘッドコーチ|アシスタントコーチ/.test(r)) return "AC";
+    if (/ストレングス|コンディショニング/.test(r)) return "S&C";
+    if (/通訳/.test(r)) return "通訳";
+    if (/トレーナー/.test(r)) return "AT";
+    if (/マネージャー/.test(r)) return "MG";
+    if (/コーチ/.test(r)) return "コーチ";
+    return r.slice(0, 4);
+  };
+  /** コマの札の文字 */
+  L.tagText = function (m) { return m.type === "player" ? "#" + m.number : L.shortRole(m); };
+
+  /* ---------- クイズ ---------- */
+  /**
+   * kind: "face2name"（写真→名前）/ "name2number"（名前→背番号）/ "role"（写真と名前→役職）
+   * 返り値 { kind, member, question, choices:[文字], answer: index }
+   */
+  L.makeQuiz = function (member, members, rng, kind) {
+    var pool, label, question;
+    if (!kind) {
+      kind = member.type === "player" && rng() < 0.5 ? "name2number" : "face2name";
+    }
+    members = L.gameMembers(members);
+    if (kind === "name2number") {
+      pool = members.filter(function (m) { return m.type === "player" && m.id !== member.id; });
+      label = function (m) { return "#" + m.number; };
+      question = "この選手の背番号は？";
+    } else if (kind === "role") {
+      pool = members.filter(function (m) { return m.type === "staff" && m.role !== member.role; });
+      label = function (m) { return m.role; };
+      question = "この人の役職は？";
+    } else if (member.type === "player" || member.type === "crew") {
+      // 選手はほかの選手、クルーはほかのクルーの名前から
+      pool = members.filter(function (m) { return m.id !== member.id && m.type === member.type; });
+      label = function (m) { return m.name; };
+      question = "この人はだれ？";
+    } else {
+      // ヘッドコーチ・バルト：おたがいの名前を先に、足りない分は選手の名前から（クルーの英字名は混ぜない）
+      var others = members.filter(function (m) { return m.id !== member.id && m.type !== "player" && m.type !== "crew"; });
+      var players = L.shuffleArray(members.filter(function (m) { return m.type === "player"; }), rng);
+      pool = others.concat(players);
+      label = function (m) { return m.name; };
+      question = "この人はだれ？";
+      var ans = label(member), seen0 = {}, wrong0 = [];
+      seen0[ans] = true;
+      pool.forEach(function (m) { var t = label(m); if (wrong0.length < 2 && !seen0[t]) { seen0[t] = true; wrong0.push(t); } });
+      var ch0 = L.shuffleArray([ans].concat(wrong0), rng);
+      return { kind: kind, member: member, question: question, choices: ch0, answer: ch0.indexOf(ans) };
+    }
+    var answerText = label(member);
+    var seen = {}; seen[answerText] = true;
+    var wrong = [];
+    L.shuffleArray(pool.slice(), rng).forEach(function (m) {
+      var t = label(m);
+      if (wrong.length < 2 && !seen[t]) { seen[t] = true; wrong.push(t); }
+    });
+    var choices = L.shuffleArray([answerText].concat(wrong), rng);
+    return { kind: kind, member: member, question: question, choices: choices, answer: choices.indexOf(answerText) };
+  };
+
+  /* ---------- 称号 ---------- */
+  /* ---------- 演出の段階（見た目と音の強さ。点数のルールには関係しない） ---------- */
+  /**
+   * つないだ数から演出の段階を決める。
+   * tier 0：3〜4 個（軽い）／1：5〜6 NICE!／2：7〜9 GREAT!／3：10〜14 AMAZING!／4：15 個以上 UNBELIEVABLE!
+   * reduce（動きを減らす）のときは、ゆれ・カットイン・紙ふぶき・光の波・花火を止め、粒を大きく減らす（文字と音は残す）。
+   */
+  L.CHAIN_TIERS = [
+    { min: 3, word: null, particles: 6, shake: 0, popSeq: false, rings: false, cheer: 0, horn: false, cutin: 0, screenConfetti: 0, wave: false, fireworks: 0, scoreScale: 1 },
+    { min: 5, word: "NICE!", particles: 12, shake: 3, popSeq: false, rings: false, cheer: 0, horn: false, cutin: 0, screenConfetti: 0, wave: false, fireworks: 0, scoreScale: 1.25 },
+    { min: 7, word: "GREAT!", particles: 14, shake: 5, popSeq: true, rings: true, cheer: 1, horn: false, cutin: 0, screenConfetti: 0, wave: false, fireworks: 0, scoreScale: 1.6 },
+    { min: 10, word: "AMAZING!", particles: 14, shake: 9, popSeq: true, rings: true, cheer: 1.6, horn: true, cutin: 1, screenConfetti: 90, wave: false, fireworks: 0, scoreScale: 1.9 },
+    { min: 15, word: "UNBELIEVABLE!", particles: 16, shake: 12, popSeq: true, rings: true, cheer: 3, horn: true, cutin: 2, screenConfetti: 140, wave: true, fireworks: 4, scoreScale: 2.2 }
+  ];
+  L.chainTier = function (n, reduce) {
+    var tier = 0;
+    for (var i = 0; i < L.CHAIN_TIERS.length; i++) if (n >= L.CHAIN_TIERS[i].min) tier = i;
+    var t = L.CHAIN_TIERS[tier], o = { tier: tier };
+    Object.keys(t).forEach(function (k) { o[k] = t[k]; });
+    o.particles = Math.min(o.particles * n, L.FX_PARTICLE_BUDGET);   // 1 回で出す粒の合計（上限つき）
+    if (reduce) {
+      o.shake = 0; o.cutin = 0; o.screenConfetti = 0; o.wave = false; o.fireworks = 0;
+      o.particles = Math.ceil(o.particles / 5); o.rings = false;
+    }
+    return o;
+  };
+  /** 盤面の粒の上限（低めの性能のスマホでもカクつかない数） */
+  L.FX_PARTICLE_BUDGET = 220;
+  L.FX_SCREEN_BUDGET = 220;
+  /** ボールの連鎖（wave は 0 から。1 が「2 CHAIN!」） */
+  L.cascadeFx = function (wave, reduce) {
+    var k = Math.min(wave, 5);
+    return {
+      text: wave > 0 ? (wave + 1) + " CHAIN!" : null,
+      size: Math.min(30 + 8 * k, 62),             // 文字の大きさ（px）
+      pitch: Math.min(wave, 6) * 2,                // 効果音を半音いくつ上げるか
+      particles: reduce ? 6 : Math.min(24 + 14 * k, 90),
+      shake: reduce ? 0 : Math.min(6 + 2 * k, 14)
+    };
+  };
+
+  L.TITLES = [
+    { id: "first", name: "デビュー", desc: "初めての試合をプレイ" },
+    { id: "chain10", name: "10チェーン", desc: "一度に10個つなぐ" },
+    { id: "chain15", name: "15チェーン", desc: "一度に15個つなぐ" },
+    { id: "cascade2", name: "連鎖", desc: "ボールで連鎖を起こす" },
+    { id: "cascade3", name: "3連鎖", desc: "3連鎖以上を達成" },
+    { id: "fever", name: "ブースト", desc: "ブーストを発動" },
+    { id: "score30k", name: "30,000点", desc: "1試合で30,000点" },
+    { id: "plays10", name: "常連ブースター", desc: "10回プレイ" },
+    { id: "quiz5", name: "物知り", desc: "クイズに5回正解" },
+    { id: "allmet", name: "全員集合", desc: "24人全員のカードを獲得" },
+    { id: "crewall", name: "SEIRENES 全員集合", desc: "SEIRENES 全員のカードを獲得" },
+    { id: "gold", name: "ゴールドカード", desc: "カードを1枚Lv5に" }
+  ];
+  /** save と members から、達成している称号 id の一覧 */
+  L.evalTitles = function (save, members) {
+    members = L.gameMembers(members);
+    var st = save.stats || {}, cards = save.cards || {}, got = [];
+    function lv(m) { var c = cards[m.id]; return c && c.met ? L.levelFromExp(c.exp || 0) : 0; }
+    if ((st.plays || 0) >= 1) got.push("first");
+    if ((st.maxChain || 0) >= 10) got.push("chain10");
+    if ((st.maxChain || 0) >= 15) got.push("chain15");
+    if ((st.maxCascade || 0) >= 2) got.push("cascade2");
+    if ((st.maxCascade || 0) >= 3) got.push("cascade3");
+    if ((st.fevers || 0) >= 1) got.push("fever");
+    if ((st.best || 0) >= 30000) got.push("score30k");
+    if ((st.plays || 0) >= 10) got.push("plays10");
+    if ((st.quizCorrect || 0) >= 5) got.push("quiz5");
+    if (members.length && members.every(function (m) { return cards[m.id] && cards[m.id].met; })) got.push("allmet");
+    var crew = members.filter(L.isCrew);
+    if (crew.length && crew.every(function (m) { return cards[m.id] && cards[m.id].met; })) got.push("crewall");
+    if (members.some(function (m) { return lv(m) >= 5; })) got.push("gold");
+    return got;
+  };
+
+  if (typeof module !== "undefined" && module.exports) module.exports = L;
+  else root.Logic = L;
+})(typeof window !== "undefined" ? window : this);
