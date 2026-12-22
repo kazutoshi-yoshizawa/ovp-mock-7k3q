@@ -19,7 +19,7 @@
     canvas: null, g: null, dpr: 1, cell: 60, W: 0, H: 0,
     grid: null, lineup: [], rng: null, sprites: [], ballSprites: {},
     st: null, path: [], dragging: false, pointerId: null, lastPt: null, ballTap: null,
-    fx: null, clock: 0, timeScale: 1, timers: [], running: false, raf: 0, lastFrame: 0,
+    fx: null, clock: 0, timeScale: 1, timers: [], lineCue: 0, lineEmit: 0, running: false, raf: 0, lastFrame: 0,
     reduce: false, onHalfEnd: null, onClearCall: null, debug: null
   };
 
@@ -31,7 +31,7 @@
       maxChain: 0, maxCascade: 0, fevers: 0, clears: 0, perMember: {}, expGain: {}, buzzer: false
     };
   }
-  function newFx() { return { dying: [], particles: [], texts: [], ghosts: [], hoop: null, flyers: [], shake: 0, rings: [], shocks: [], waves: [] }; }
+  function newFx() { return { dying: [], particles: [], texts: [], ghosts: [], hoop: null, flyers: [], shake: 0, rings: [], shocks: [], waves: [], fuse: null }; }
 
   /* ---------- 準備 ---------- */
   G.init = function () {
@@ -253,13 +253,17 @@
         p.dy += p.vy * fdt;
         if (p.dy >= 0) { p.dy = 0; p.vy = 0; }
       }
-      if (p.pop < 1) p.pop = Math.min(1, (p.pop || 0) + fdt / 260);
+      if (p.pop < 1) p.pop = Math.min(1, (p.pop || 0) + fdt / 260);   // マイナスから始めると、その分だけ遅れて出る
+      if (p.aura) { p.aura.t += fdt; if (p.aura.t > AURA_MS) p.aura = null; }
     });
+    if (G.dragging && G.path.length) emitLine(fdt);
     var fx = G.fx;
-    fx.dying = fx.dying.filter(function (d) { d.t += fdt; return d.t < 320; });
+    fx.dying = fx.dying.filter(function (d) { d.t += fdt; return d.t < (d.life || 320); });
+    if (fx.fuse) { fx.fuse.t += fdt; if (fx.fuse.t >= fx.fuse.gap * (fx.fuse.pts.length - 1)) fx.fuse = null; }
     fx.particles = fx.particles.filter(function (p) {
       p.t += fdt;
-      if (p.spark) { p.vx *= 0.97; p.vy = p.vy * 0.97 + 0.0003 * fdt; } else p.vy += 0.0009 * fdt;
+      if (p.line) { /* ラインの粒・火の粉・きらめきは重力なし */ }
+      else if (p.spark) { p.vx *= 0.97; p.vy = p.vy * 0.97 + 0.0003 * fdt; } else p.vy += 0.0009 * fdt;
       p.x += p.vx * fdt; p.y += p.vy * fdt; p.rot += p.vr * fdt;
       return p.t < p.life;
     });
@@ -323,6 +327,7 @@
         var first = G.grid[G.path[0].r][G.path[0].c];
         if (first && first.s !== p.s) g.globalAlpha = 0.45;
       }
+      if (p.aura) drawAura(g, p.aura, q, now);
       drawSprite(g, spr, q.x, q.y, cell * s);
       g.globalAlpha = 1;
     }
@@ -334,35 +339,16 @@
       drawSprite(g, spr, q.x, q.y, cell);
     });
 
-    // なぞりの線
-    if (G.path.length) {
-      var col = SLOT_COLORS[G.grid[G.path[0].r][G.path[0].c] ? G.grid[G.path[0].r][G.path[0].c].s : 0];
-      g.save();
-      g.lineCap = "round"; g.lineJoin = "round";
-      g.shadowColor = "#ED6D00"; g.shadowBlur = cell * 0.4;
-      g.strokeStyle = "rgba(255,154,60,.95)"; g.lineWidth = cell * 0.2;
-      g.beginPath();
-      G.path.forEach(function (pp, i) { var qq = cellCenter(pp.r, pp.c); if (i) g.lineTo(qq.x, qq.y); else g.moveTo(qq.x, qq.y); });
-      g.stroke();
-      g.shadowBlur = 0; g.strokeStyle = "#fff"; g.lineWidth = cell * 0.07; g.stroke();
-      G.path.forEach(function (pp, i) {
-        var qq = cellCenter(pp.r, pp.c);
-        g.strokeStyle = "#ED6D00"; g.lineWidth = cell * 0.07;
-        g.beginPath(); g.arc(qq.x, qq.y, cell * 0.5, 0, Math.PI * 2); g.stroke();
-        if (i === G.path.length - 1) {
-          g.fillStyle = "#ED6D00"; g.beginPath(); g.arc(qq.x + cell * 0.32, qq.y - cell * 0.32, cell * 0.2, 0, Math.PI * 2); g.fill();
-          g.fillStyle = "#fff"; g.font = "900 " + Math.round(cell * 0.24) + "px " + Faces.FONT;
-          g.textAlign = "center"; g.textBaseline = "middle";
-          g.fillText(String(G.path.length), qq.x + cell * 0.32, qq.y - cell * 0.31);
-        }
-      });
-      g.restore();
-    }
+    // なぞりの線（コマの上に描く）
+    if (G.path.length) drawLine(g, now, G.path.map(function (p) { return cellCenter(p.r, p.c); }), L.lineTier(G.path.length));
 
     // 消えるコマ
+    G.fx.dying.forEach(function (d) { if (d.t < 0) drawSprite(g, d.spr, d.x, d.y, cell * 1.06); });   // 順番待ち（すぐあとで消える）
+    if (G.fx.fuse) drawFuse(g, now);
     G.fx.dying.forEach(function (d) {
-      if (d.t < 0) { drawSprite(g, d.spr, d.x, d.y, cell * 1.06); return; }   // 順番待ち（すぐあとではじける）
-      var t = d.t / 320;
+      if (d.t < 0) return;
+      var t = d.t / (d.life || 320);
+      if (d.kind === "flame" || d.kind === "rainbow") { drawBurn(g, d, t, now); return; }
       g.globalAlpha = 1 - t;
       drawSprite(g, d.spr, d.x, d.y, cell * (1 + t * 0.6));
       g.globalAlpha = 1;
@@ -370,6 +356,13 @@
     // 輪
     G.fx.rings.forEach(function (rg) {
       var t = rg.t / (rg.life || 450);
+      if (t < 0) return;   // 遅れて広がる輪
+      if (rg.hue != null) {   // 虹の輪：span が 0 なら 1 色、360 なら円に沿って虹色
+        g.globalAlpha = 0.9 * (1 - t);
+        hueRing(g, rg.x, rg.y, cell * (0.4 + (1 - Math.pow(1 - t, 2)) * rg.size), cell * (rg.w || 0.1) * (1 - t * 0.6), rg.hue, rg.span || 0);
+        g.globalAlpha = 1;
+        return;
+      }
       g.strokeStyle = rg.color ? "rgba(" + rg.color + "," + (1 - t) + ")" : "rgba(255,210,63," + (1 - t) + ")";
       g.lineWidth = cell * 0.12 * (1 - t);
       g.beginPath(); g.arc(rg.x, rg.y, cell * (0.4 + t * rg.size), 0, Math.PI * 2); g.stroke();
@@ -399,6 +392,15 @@
       if (pp0.spark) {
         g.setTransform(dprr, 0, 0, dprr, ox * dprr, oy * dprr);
         g.beginPath(); g.arc(pp0.x, pp0.y, pp0.w, 0, Math.PI * 2); g.fill();
+      } else if (pp0.star) {   // きらめき（4 つの角の星。大きくなって小さくなるのを 1 回だけ）
+        var sr = pp0.w * Math.sin(Math.min(1, pp0.t / pp0.life) * Math.PI), si = sr * 0.22, sa = pp0.rot;
+        g.setTransform(dprr, 0, 0, dprr, ox * dprr, oy * dprr);
+        g.beginPath();
+        for (var sk0 = 0; sk0 < 8; sk0++) {
+          var sq = sk0 % 2 ? si : sr, ang = sa + sk0 * Math.PI / 4;
+          g.lineTo(pp0.x + Math.cos(ang) * sq, pp0.y + Math.sin(ang) * sq);
+        }
+        g.closePath(); g.fill();
       } else {
         var cs = Math.cos(pp0.rot), sn = Math.sin(pp0.rot);
         g.setTransform(dprr * cs, dprr * sn, -dprr * sn, dprr * cs, (pp0.x + ox) * dprr, (pp0.y + oy) * dprr);
@@ -415,10 +417,307 @@
       if (t.grow && k < 0.15) { var gs = 0.5 + k / 0.15 * 0.5; g.font = "900 " + Math.round(t.size * gs) + "px " + Faces.FONT; }
       g.font = "900 " + Math.round(t.size) + "px " + Faces.FONT; g.textAlign = "center"; g.textBaseline = "middle";
       g.lineWidth = t.size * 0.22; g.strokeStyle = "#000"; g.strokeText(t.text, t.x, t.y - k * cell * 0.9);
-      g.fillStyle = t.color || "#fff"; g.fillText(t.text, t.x, t.y - k * cell * 0.9);
+      g.fillStyle = t.kind ? textFill(g, t, t.y - k * cell * 0.9) : t.color || "#fff"; g.fillText(t.text, t.x, t.y - k * cell * 0.9);
       g.globalAlpha = 1;
     });
   }
+  /* ---------- なぞりのライン（段階は L.lineTier） ----------
+   * 0 グレー／1 オレンジ／2 太いオレンジ＋光／3 炎／4 レインボー。
+   * 明るさは速く上下させず、形・位置・色相のなめらかな動きだけで見せる。shadowBlur は使わず、
+   * 光は「太くて薄い線」を重ねて作る。G.reduce（動きを減らす）では phase を止め、粒とふくらみを出さない。
+   */
+  var LINE = [   // w：線の太さ、ring：コマの輪の太さ（どちらもマスに対する割合）
+    { w: 0.11, ring: 0.055, color: "#8E8E96", badge: "#6E6E76" },
+    { w: 0.2, ring: 0.07, color: "#ED6D00", badge: "#ED6D00" },
+    { w: 0.29, ring: 0.085, color: "#FF7A0A", badge: "#ED6D00" },
+    { w: 0.27, ring: 0.09, color: "#FF6A00", badge: "#D93A00" },
+    { w: 0.34, ring: 0.1, color: null, badge: null }
+  ];
+  var CUE_MS = 280, HUE_PER_CELL = 62, HUE_MS = 2800;   // 虹は 2.8 秒で 1 周（ゆっくり流れる）
+  /** 虹の色：色相ごとの明るさの差を半分にならしておく（黄緑は暗め・青は明るめ）。色が流れても明るさが大きく上下しない */
+  function luma(h, l) {
+    var a = 0.95 * Math.min(l, 1 - l);
+    function f(n) { var k = (n + h / 30) % 12, v = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); return Math.pow(v, 2.2); }
+    return 0.2126 * f(0) + 0.7152 * f(8) + 0.0722 * f(4);
+  }
+  var RAINBOW = [];
+  for (var hi = 0; hi < 72; hi++) {
+    var want = (luma(hi * 5, 0.56) + 0.34) / 2, lo = 0.2, up = 0.9;
+    for (var it = 0; it < 12; it++) { var mid = (lo + up) / 2; if (luma(hi * 5, mid) < want) lo = mid; else up = mid; }
+    RAINBOW.push("hsl(" + hi * 5 + ",95%," + (lo * 100).toFixed(1) + "%)");
+  }
+  var RAINBOW_FEW = RAINBOW.filter(function (c, i) { return i % 8 === 0; });   // 紙ふぶき・花火用の 9 色
+  function hueColor(h) { return RAINBOW[Math.floor((((h % 360) + 360) % 360) / 5) % 72]; }
+
+  var glowC = null;
+  function glowCanvas() {
+    var k = 0.2, gw = Math.ceil(G.W * k), gh = Math.ceil(G.H * k);
+    if (!glowC) { var c = document.createElement("canvas"); glowC = { c: c, g: c.getContext("2d") }; }
+    if (glowC.c.width !== gw || glowC.c.height !== gh) { glowC.c.width = gw; glowC.c.height = gh; }
+    glowC.g.setTransform(1, 0, 0, 1, 0, 0); glowC.g.clearRect(0, 0, gw, gh);
+    glowC.g.setTransform(gw / G.W, 0, 0, gh / G.H, 0, 0);
+    return glowC;
+  }
+  function strokeLine(g, w, style) { g.lineWidth = w; g.strokeStyle = style; g.stroke(); }
+
+  /** pts：通る点、fuse：消えるときの「導火線」（残りのラインだけを描く。輪と数字は出さない）。d0 は始点までの長さ */
+  function drawLine(g, now, pts, tier, fuse) {
+    var cell = G.cell, n = pts.length, S = LINE[tier], i;
+    var t = G.reduce ? 0 : now;
+    var dist = [fuse ? fuse.d0 : 0];   // 始点からの長さ（マス単位）
+    for (i = 1; i < n; i++) dist.push(dist[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y) / cell);
+    function hueAt(d) { return d * HUE_PER_CELL - t / HUE_MS * 360; }
+    // 段階が上がった合図：一度だけふくらんで戻る
+    var cue = G.lineCue && !G.reduce && !fuse ? Math.min(1, (now - G.lineCue) / CUE_MS) : 1;
+    var w = cell * S.w * (1 + 0.5 * Math.sin(Math.max(0, cue) * Math.PI));
+
+    g.save();
+    g.lineCap = "round"; g.lineJoin = "round";
+    function trace() {
+      g.beginPath();
+      pts.forEach(function (q, k) { if (k) g.lineTo(q.x, q.y); else g.moveTo(q.x, q.y); });
+    }
+    if (n > 1) {
+      trace();
+      if (tier === 0) {
+        strokeLine(g, w + cell * 0.05, "rgba(11,11,12,.55)");
+        strokeLine(g, w, S.color);
+      } else if (tier === 1) {
+        strokeLine(g, w + cell * 0.05, "rgba(11,11,12,.5)");
+        strokeLine(g, w, "#FF8A24");
+        strokeLine(g, cell * 0.07, "#fff");
+      } else if (tier === 2) {
+        strokeLine(g, w + cell * 0.42, "rgba(255,138,36,.13)");
+        strokeLine(g, w + cell * 0.26, "rgba(255,138,36,.2)");
+        strokeLine(g, w + cell * 0.12, "rgba(255,138,36,.34)");
+        strokeLine(g, w, S.color);
+        strokeLine(g, cell * 0.1, "#fff");
+      } else if (tier === 3) {
+        strokeLine(g, w + cell * 0.36, "rgba(255,70,0,.1)");
+        strokeLine(g, w + cell * 0.18, "rgba(255,70,0,.18)");
+        if (!G.reduce) drawFlames(g, pts, w, now);
+        trace();
+        strokeLine(g, w, "#E8330A");
+        strokeLine(g, w * 0.7, "#FF7A00");
+        strokeLine(g, w * 0.42, "#FFC22E");
+        strokeLine(g, w * 0.17, "#FFF3C4");
+      } else {
+        // 虹：となりのコマまでの区間ごとに色をつなぐ（端の色が同じなので継ぎ目は見えない）
+        var rainbow = function (gg, ww) {
+          gg.lineCap = "round"; gg.lineWidth = ww;
+          for (var a = 1; a < n; a++) {
+            var gr = gg.createLinearGradient(pts[a - 1].x, pts[a - 1].y, pts[a].x, pts[a].y);
+            for (var k = 0; k <= 4; k++) gr.addColorStop(k / 4, hueColor(hueAt(dist[a - 1] + (dist[a] - dist[a - 1]) * k / 4)));
+            gg.strokeStyle = gr;
+            gg.beginPath(); gg.moveTo(pts[a - 1].x, pts[a - 1].y); gg.lineTo(pts[a].x, pts[a].y); gg.stroke();
+          }
+        };
+        // 光の広がり：小さな裏の画面に太く描いて、薄く引きのばす（ぼけるので、ぼかしの処理がいらない）
+        [[0.42, 0.2], [0.18, 0.34]].forEach(function (gl) {
+          var gc = glowCanvas(); rainbow(gc.g, w + cell * gl[0]);
+          g.globalAlpha = gl[1]; g.drawImage(gc.c, 0, 0, G.W, G.H);
+        });
+        g.globalAlpha = 1;
+        rainbow(g, w);
+        trace(); strokeLine(g, cell * 0.08, "rgba(255,255,255,.85)");
+      }
+    }
+    if (fuse) { g.restore(); return; }
+    // コマの輪
+    g.lineWidth = cell * S.ring;
+    pts.forEach(function (q, k) {
+      if (tier === 3) {
+        var rg = g.createLinearGradient(0, q.y - cell * 0.5, 0, q.y + cell * 0.5);
+        rg.addColorStop(0, "#FFC22E"); rg.addColorStop(0.5, "#FF7A00"); rg.addColorStop(1, "#E8330A");
+        g.strokeStyle = rg;
+      } else g.strokeStyle = tier === 4 ? hueColor(hueAt(dist[k])) : S.color;
+      g.beginPath(); g.arc(q.x, q.y, cell * 0.5, 0, Math.PI * 2); g.stroke();
+    });
+    // つないだ数
+    var last = pts[n - 1], bx = last.x + cell * 0.32, by = last.y - cell * 0.32;
+    g.fillStyle = tier === 4 ? hueColor(hueAt(dist[n - 1])) : S.badge;
+    g.beginPath(); g.arc(bx, by, cell * 0.2, 0, Math.PI * 2); g.fill();
+    g.font = "900 " + Math.round(cell * 0.24) + "px " + Faces.FONT;
+    g.textAlign = "center"; g.textBaseline = "middle";
+    if (tier === 4) { g.lineWidth = cell * 0.05; g.strokeStyle = "rgba(11,11,12,.8)"; g.strokeText(String(n), bx, by + cell * 0.01); }
+    g.fillStyle = "#fff"; g.fillText(String(n), bx, by + cell * 0.01);
+    g.restore();
+  }
+  /** 炎：ラインに沿って並べた炎の舌（上向き）と、ふくらみのちがう丸をひとつの形にして塗る（塗りは色ごとに 1 回） */
+  function drawFlames(g, pts, w, now) {
+    var cell = G.cell, s = now / 1000, samples = [];
+    for (var i = 1; i < pts.length; i++) for (var k = 0; k < 4; k++) {
+      var f = k / 4;
+      samples.push({ x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * f, y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * f });
+    }
+    samples.push(pts[pts.length - 1]);
+    [["rgba(232,51,10,.62)", 1], ["rgba(255,122,0,.72)", 0.72], ["rgba(255,194,46,.8)", 0.42]].forEach(function (lay) {
+      var z = lay[1];
+      g.beginPath();
+      samples.forEach(function (q, j) {
+        var a = Math.sin(s * 6.1 + j * 1.9), b = Math.sin(s * 8.7 + j * 3.1 + 1), sway = Math.sin(s * 4.3 + j * 0.8);
+        var r = w * 0.5 * z * (1.2 + 0.22 * a), h = cell * z * (0.36 + 0.09 * a + 0.07 * b);
+        var tx = q.x + sway * cell * 0.08, ty = q.y - h;
+        g.moveTo(q.x - r, q.y);
+        g.quadraticCurveTo(q.x - r * 0.9, q.y - h * 0.5, tx, ty);
+        g.quadraticCurveTo(q.x + r * 0.9, q.y - h * 0.45, q.x + r, q.y);
+        g.arc(q.x, q.y, r, 0, Math.PI);
+        g.closePath();
+      });
+      g.fillStyle = lay[0]; g.fill();
+    });
+  }
+  /* ---------- コマが消える演出（段階は L.clearFx → L.lineTier。ラインと同じ世界観） ---------- */
+  var AURA_MS = 900;
+  /** 導火線：なぞった順に、残りのラインが先頭から短くなっていく */
+  function drawFuse(g, now) {
+    var f = G.fx.fuse, at = f.t / f.gap, i = Math.floor(at), k = at - i, a = f.pts[i], b = f.pts[i + 1];
+    if (!b) return;
+    var head = { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+    drawLine(g, now, [head].concat(f.pts.slice(i + 1)), f.tier, { d0: f.dist[i] + (f.dist[i + 1] - f.dist[i]) * k });
+    g.fillStyle = f.tier === 3 ? "#FFE9A8" : "#fff";
+    g.beginPath(); g.arc(head.x, head.y, G.cell * 0.17, 0, Math.PI * 2); g.fill();
+  }
+  /** 立ちのぼる炎の柱：h は高さ、w は幅、seed はコマごとのゆらぎのずれ */
+  function drawPillar(g, x, y, w, h, seed, now, alpha) {
+    var s = now / 1000;
+    [["#E8330A", 1, 0.8], ["#FF7A00", 0.72, 0.85], ["#FFC22E", 0.44, 0.9]].forEach(function (lay) {
+      var z = lay[1];
+      g.globalAlpha = alpha * lay[2]; g.fillStyle = lay[0];
+      g.beginPath();
+      [[-0.36, 0.46], [-0.18, 0.78], [0.02, 1], [0.2, 0.7], [0.36, 0.5]].forEach(function (tg, j) {
+        var bx = x + tg[0] * w * z, r = w * 0.17 * z, hh = h * z * tg[1] * (1 + 0.12 * Math.sin(s * 7 + seed + j * 2.1));
+        var tx = bx + Math.sin(s * 5 + seed * 1.7 + j) * w * 0.13;
+        g.moveTo(bx - r, y);
+        g.bezierCurveTo(bx - r * 1.2, y - hh * 0.45, tx - r * 0.2, y - hh * 0.6, tx, y - hh);
+        g.bezierCurveTo(tx + r * 0.3, y - hh * 0.6, bx + r * 1.2, y - hh * 0.4, bx + r, y);
+        g.arc(bx, y, r, 0, Math.PI);
+        g.closePath();
+      });
+      g.fill();
+    });
+    g.globalAlpha = 1;
+  }
+  /** 虹の輪：hue から始めて span 度ぶんを円に沿って並べる（0 なら 1 色） */
+  function hueRing(g, x, y, r, w, hue, span) {
+    g.lineWidth = w; g.lineCap = "butt";
+    if (span && g.createConicGradient) {   // 円に沿ったグラデーション（継ぎ目なし）
+      var cg = g.createConicGradient(0, x, y);
+      for (var k = 0; k <= 12; k++) cg.addColorStop(k / 12, hueColor(hue + span * k / 12));
+      g.strokeStyle = cg; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke();
+      return;
+    }
+    var n = span ? 24 : 1;                 // 古い Safari：24 色に区切って描く
+    for (var i = 0; i < n; i++) {
+      g.strokeStyle = hueColor(hue + span * i / n);
+      g.beginPath(); g.arc(x, y, r, i / n * Math.PI * 2, (i + 1) / n * Math.PI * 2 + (span ? 0.02 : 0)); g.stroke();
+    }
+  }
+  /** 1 コマが燃え上がる（flame）／虹の光になる（rainbow）。t は 0〜1 */
+  function drawBurn(g, d, t, now) {
+    var cell = G.cell, fire = d.kind === "flame", color = fire ? "#FF6A00" : hueColor(d.hue);
+    var gone = G.reduce ? 1 - t : Math.max(0, 1 - t / 0.55);            // 顔は前半で消える
+    if (gone > 0) {
+      var sz = G.reduce ? 1 : fire ? 1 - t * 0.25 : 1 + t * 0.35;
+      g.globalAlpha = gone; drawSprite(g, d.spr, d.x, d.y, cell * sz);
+      g.globalAlpha = gone * (G.reduce ? 0.55 : Math.min(0.8, 0.25 + t * 1.4)); g.fillStyle = color;
+      g.beginPath(); g.arc(d.x, d.y, cell * 0.46 * sz, 0, Math.PI * 2); g.fill();
+      g.globalAlpha = 1;
+    }
+    if (G.reduce) return;
+    if (fire) {
+      var rise = 1 - Math.pow(1 - Math.min(1, t / 0.5), 2), out = t < 0.5 ? 1 : 1 - (t - 0.5) / 0.5;
+      drawPillar(g, d.x, d.y + cell * (0.34 - 0.3 * t), cell * (0.95 - 0.4 * t), cell * (0.4 + 1.15 * rise), d.x * 0.13 + d.y * 0.07, now, out);
+    } else {
+      // 光の玉：中心の色がふくらみながら薄れる
+      var r = cell * (0.3 + 0.55 * t), gr = g.createRadialGradient(d.x, d.y, 0, d.x, d.y, r);
+      gr.addColorStop(0, color); gr.addColorStop(1, "rgba(255,255,255,0)");
+      g.globalAlpha = 0.75 * (1 - t); g.fillStyle = gr;
+      g.beginPath(); g.arc(d.x, d.y, r, 0, Math.PI * 2); g.fill();
+      g.globalAlpha = 1;
+    }
+  }
+  /** できたボールの後ろ：炎の中から／虹の光の中から出てくる */
+  function drawAura(g, a, q, now) {
+    if (a.t < 0) return;
+    var cell = G.cell, k = a.t / AURA_MS, al = Math.min(1, (1 - k) * 1.6);
+    if (a.kind === "flame") {
+      if (G.reduce) { g.globalAlpha = al * 0.7; g.strokeStyle = "#FF6A00"; g.lineWidth = cell * 0.08; g.beginPath(); g.arc(q.x, q.y, cell * 0.47, 0, Math.PI * 2); g.stroke(); }
+      else drawPillar(g, q.x, q.y + cell * 0.32, cell * 1.15, cell * (1.25 - 0.35 * k), 3, now, al);
+    } else {
+      var h = a.hue + (G.reduce ? 0 : k * 160), grow = G.reduce ? 0 : 0.12 * k;
+      g.globalAlpha = al * 0.35; hueRing(g, q.x, q.y, cell * (0.52 + grow), cell * 0.26, h, 360);
+      g.globalAlpha = al * 0.95; hueRing(g, q.x, q.y, cell * (0.47 + grow), cell * 0.08, h, 360);
+    }
+    g.globalAlpha = 1;
+  }
+  /** 得点の数字の色味（炎：上から黄→赤、虹：左から右へ虹色。色は動かさない） */
+  function textFill(g, t, y) {
+    var gr, i;
+    if (t.kind === "flame") {
+      gr = g.createLinearGradient(0, y - t.size * 0.42, 0, y + t.size * 0.42);
+      gr.addColorStop(0, "#FFE27A"); gr.addColorStop(0.5, "#FF8A1A"); gr.addColorStop(1, "#E8330A");
+    } else {
+      var half = t.size * String(t.text).length * 0.3;
+      gr = g.createLinearGradient(t.x - half, 0, t.x + half, 0);
+      for (i = 0; i <= 6; i++) gr.addColorStop(i / 6, hueColor(i * 50));
+    }
+    return gr;
+  }
+  /** 1 コマ分の粒。数は L.clearFx の per（上限つき） */
+  function clearParticles(q, cf, hue) {
+    var c = G.cell, P = G.fx.particles, n = Math.min(cf.per, L.FX_PARTICLE_BUDGET - P.length);
+    for (var i = 0; i < n; i++) {
+      var an = Math.random() * Math.PI * 2, x = q.x + (Math.random() - 0.5) * c * 0.6;
+      if (cf.kind === "flame") {
+        if (i % 4 === 3) {   // 燃えかす：黒っぽい小さなかけらが落ちる
+          P.push({ x: x, y: q.y + c * 0.1, vx: (Math.random() - 0.5) * 0.08, vy: -0.03, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 0.02,
+            w: c * (0.05 + Math.random() * 0.05), h: c * 0.05, color: i % 8 === 3 ? "#5A4038" : "#8A4A2A", t: 0, life: 550 + Math.random() * 300 });
+        } else {             // 火の粉：上へ
+          P.push({ line: true, spark: true, x: x, y: q.y - Math.random() * c * 0.3, vx: (Math.random() - 0.5) * 0.07, vy: -c * (0.002 + Math.random() * 0.0035), rot: 0, vr: 0,
+            w: c * (0.025 + Math.random() * 0.035), h: 0, color: ["#FFC22E", "#FF7A00", "#FF4A12"][i % 3], t: 0, life: 500 + Math.random() * 400 });
+        }
+      } else {
+        var star = i % 4 === 3, sp = c * (0.0012 + Math.random() * 0.0028) * (star ? 0.6 : 1);
+        P.push({ line: true, star: star, spark: !star, x: q.x, y: q.y, vx: Math.cos(an) * sp, vy: Math.sin(an) * sp, rot: Math.random() * 1.5, vr: 0.0012,
+          w: c * (star ? 0.13 + Math.random() * 0.1 : 0.03 + Math.random() * 0.04), h: 0, color: star && i % 8 === 3 ? "#fff" : hueColor(hue + (Math.random() - 0.5) * 50),
+          t: 0, life: (star ? 700 : 480) + Math.random() * 300 });
+      }
+    }
+  }
+  /** なぞり中の粒：炎は火の粉（上にのぼる）、レインボーはきらめき。粒全体の上限の中で、ラインの分は 40 個まで */
+  var LINE_PARTICLES = 40;
+  function emitLine(dt) {
+    var tier = L.lineTier(G.path.length);
+    if (G.reduce || tier < 3) { G.lineEmit = 0; return; }
+    G.lineEmit = Math.min(4, (G.lineEmit || 0) + dt * (tier === 3 ? 0.045 : 0.05));
+    var live = 0;
+    G.fx.particles.forEach(function (p) { if (p.line) live++; });
+    while (G.lineEmit >= 1) {
+      G.lineEmit--;
+      if (live >= LINE_PARTICLES || G.fx.particles.length >= L.FX_PARTICLE_BUDGET) continue;
+      live++;
+      var i = 1 + Math.floor(Math.random() * (G.path.length - 1)), f = Math.random();
+      var a = cellCenter(G.path[i - 1].r, G.path[i - 1].c), b = cellCenter(G.path[i].r, G.path[i].c);
+      var x = a.x + (b.x - a.x) * f, y = a.y + (b.y - a.y) * f, c = G.cell;
+      if (tier === 3) {
+        G.fx.particles.push({ line: true, spark: true, x: x + (Math.random() - 0.5) * c * 0.3, y: y, vx: (Math.random() - 0.5) * 0.03, vy: -c * (0.0012 + Math.random() * 0.0012),
+          rot: 0, vr: 0, w: c * (0.025 + Math.random() * 0.03), h: 0, color: ["#FFC22E", "#FF7A00", "#FF4A12"][Math.floor(Math.random() * 3)], t: 0, life: 550 + Math.random() * 350 });
+      } else {
+        var an = Math.random() * Math.PI * 2, d = c * (0.1 + Math.random() * 0.4);
+        G.fx.particles.push({ line: true, star: true, x: x + Math.cos(an) * d, y: y + Math.sin(an) * d, vx: Math.cos(an) * 0.012, vy: Math.sin(an) * 0.012 - 0.01,
+          rot: Math.random() * 1.5, vr: 0.0012, w: c * (0.09 + Math.random() * 0.08), h: 0, color: Math.random() < 0.4 ? "#fff" : hueColor(Math.random() * 360), t: 0, life: 700 + Math.random() * 400 });
+      }
+    }
+  }
+  /** つなぎの数が変わったあと：段階が上がっていたら合図を出す（1 回の動きで何段か上がっても合図は 1 つ） */
+  function lineCue(before) {
+    var tier = L.lineTier(G.path.length);
+    if (tier <= L.lineTier(before)) return;
+    G.lineCue = performance.now();
+    Sound.play("lineup", tier);
+  }
+
   function drawSprite(g, spr, x, y, size) {
     if (!spr) return;
     g.drawImage(spr, x - size / 2, y - size / 2, size, size);
@@ -494,7 +793,7 @@
     x = Math.max(half + 4, Math.min(G.W - half - 4, x));
     y = Math.max(size, y);
     var t = { text: text, x: x, y: y, size: size, color: color, t: 0 };
-    if (opts) { t.life = opts.life; t.grow = opts.grow; }
+    if (opts) { t.life = opts.life; t.grow = opts.grow; t.kind = opts.kind; }
     G.fx.texts.push(t);
   }
   /**
@@ -507,8 +806,8 @@
     var layer = document.getElementById("fx-layer");
     layer.querySelectorAll(".big-text").forEach(function (old) { old.remove(); });
     var el = document.createElement("div");
-    el.className = "big-text bt-" + (kind || "normal");
-    var main = document.createElement("span"); main.className = "bt-main"; main.textContent = text;
+    el.className = "big-text bt-" + (kind || "normal") + (opts.look ? " bt-" + opts.look : "");   // look：flame / rainbow（文字の色味）
+    var main = document.createElement("span"); main.className = "bt-main"; main.textContent = text; main.setAttribute("data-text", text);
     el.appendChild(main);
     var base = opts.size || BT_SIZE[kind] || 34;
     if (G.W) {
@@ -581,7 +880,7 @@
       if (L.isBall(cellObj)) { G.ballTap = pos; return; }
       var np = L.extendPath(G.grid, [], pos);
       if (np.length) {
-        G.path = np; G.dragging = true; G.lastPt = pt;
+        G.path = np; G.dragging = true; G.lastPt = pt; G.lineCue = 0; G.lineEmit = 0;
         Sound.play("tick", 1); vibrate(5);
         G.showDrag();
       }
@@ -590,6 +889,7 @@
       if (!G.dragging || e.pointerId !== G.pointerId) return;
       e.preventDefault();
       var pt = localPt(e), from = G.lastPt || pt;
+      var len0 = G.path.length;
       var dist = Math.hypot(pt.x - from.x, pt.y - from.y), steps = Math.max(1, Math.ceil(dist / (G.cell / 5)));
       for (var i = 1; i <= steps; i++) {
         var sp = { x: from.x + (pt.x - from.x) * i / steps, y: from.y + (pt.y - from.y) * i / steps };
@@ -603,6 +903,7 @@
         }
       }
       G.lastPt = pt;
+      lineCue(len0);
     });
     function up(e) {
       if (e.pointerId !== G.pointerId) return;
@@ -640,35 +941,54 @@
     var m = G.lineup[res.slot];
     addMember(m, res.n);
     // 演出（つないだ数で段階を分ける）
-    var tier = L.chainTier(res.n, G.reduce);
+    var tier = L.chainTier(res.n, G.reduce);     // 掛け声・ゆれなど
+    var cf = L.clearFx(res.n, G.reduce);          // コマの消え方（ラインと同じ段階）
+    var look = cf.kind === "flame" || cf.kind === "rainbow" ? cf.kind : null;
+    var cpts = path.map(function (p) { return cellCenter(p.r, p.c); }), cd = [0];
+    for (var ci = 1; ci < cpts.length; ci++) cd.push(cd[ci - 1] + Math.hypot(cpts[ci].x - cpts[ci - 1].x, cpts[ci].y - cpts[ci - 1].y) / G.cell);
+    var hue0 = -performance.now() / HUE_MS * 360;  // 離した瞬間のラインの色を、そのままコマに引きつぐ
+    function pieceHue(i) { return hue0 + cd[i] * HUE_PER_CELL; }
     G.lastTier = tier.tier;
     var big = res.n >= L.BALL_MIN;
     var order = {}; path.forEach(function (p, i) { order[p.r + "," + p.c] = i; });
     var gap = tier.popSeq ? Math.min(45, 320 / res.n) : 0;
-    var per = Math.max(2, Math.floor(tier.particles / res.n));
     res.removed.forEach(function (it) {
       var i = order[it.r + "," + it.c] || 0, d = i * gap;
       var q = cellCenter(it.r, it.c);
       var spr = L.isBall(it.cell) ? (it.cell.big ? G.ballSprites.big : G.ballSprites.small) : G.sprites[it.cell.s];
-      G.fx.dying.push({ spr: spr, x: q.x, y: q.y, t: -d });
+      G.fx.dying.push({ spr: spr, x: q.x, y: q.y, t: -d, kind: cf.kind, life: cf.life, hue: pieceHue(i) });
       var boom = function () {
-        confetti(q.x, q.y, per, 1 + tier.tier * 0.18);
-        if (tier.tier >= 1) sparks(q.x, q.y, Math.ceil(per / 2), 1 + tier.tier * 0.2);
-        if (tier.rings && G.fx.rings.length < 40) G.fx.rings.push({ x: q.x, y: q.y, t: 0, size: 0.9 + tier.tier * 0.25, color: "255,154,60", life: 420 });
+        if (look) {
+          clearParticles(q, cf, pieceHue(i));
+          if (look === "rainbow" && !G.reduce) G.fx.rings.push({ x: q.x, y: q.y, t: 0, size: 0.75, hue: pieceHue(i), life: 420 });
+          return;
+        }
+        var ring = cf.kind === "ring", sp = ring ? Math.floor(cf.per / 3) : 0;   // 5〜6 個は紙ふぶきに光の粒もまぜる
+        confetti(q.x, q.y, cf.per - sp, 1 + tier.tier * 0.18);
+        if (sp) sparks(q.x, q.y, sp, 1 + tier.tier * 0.2);
+        if (ring && !G.reduce) G.fx.rings.push({ x: q.x, y: q.y, t: 0, size: 0.8, color: "255,154,60", life: 460 });   // 5〜6 個：光の輪
       };
       if (d) after(d, boom); else boom();
     });
     var popEnd = gap * res.n;
     if (res.ball) {
-      res.ball.cell.pop = 0; res.ball.cell.dy = 0;
+      // 最後のコマが消えるところ（炎・虹の光の中）から出てくる
+      res.ball.cell.pop = -Math.max(0, popEnd - gap) / 260; res.ball.cell.dy = 0;
+      if (look) res.ball.cell.aura = { kind: look, t: -Math.max(0, popEnd - gap), hue: pieceHue(path.length - 1) };
       after(popEnd, function () { Sound.play("ballmade"); });
     }
+    if (look && gap && !G.reduce) G.fx.fuse = { pts: cpts, dist: cd, gap: gap, t: 0, tier: cf.tier };
     var lastP = path[path.length - 1], lq = cellCenter(lastP.r, lastP.c);
+    for (var bi = 0; bi < cf.big; bi++) {   // 最後のコマから大きく広がる輪
+      G.fx.rings.push(look === "rainbow" ? { x: lq.x, y: lq.y, t: -popEnd - bi * 130, size: 2.6 + bi * 0.7, hue: pieceHue(path.length - 1) + bi * 60, span: 360, w: 0.16, life: 650 }
+        : { x: lq.x, y: lq.y, t: 0, size: 2.2, color: "255,154,60", life: 560 });
+    }
     var col = tier.tier >= 2 ? "#FF9A3C" : tier.tier === 1 ? "#FFC870" : "#fff";
     after(Math.min(popEnd, 200), function () {
-      floatText("+" + pts.toLocaleString(), lq.x, lq.y, G.cell * 0.45 * tier.scoreScale, col, { life: 900 + tier.tier * 150, grow: tier.tier >= 2 });
+      var ty = tier.cutin ? Math.min(lq.y, G.H * 0.2) : lq.y;   // カットインの帯に隠れない高さへ
+      floatText("+" + pts.toLocaleString(), lq.x, ty, G.cell * 0.45 * tier.scoreScale, col, { life: 900 + tier.tier * 150, grow: tier.tier >= 2, kind: look });
     });
-    if (tier.popSeq) Sound.play("popSeq", { n: res.n, gap: gap }); else Sound.play("clear", res.n);
+    if (look) Sound.play(look === "flame" ? "flameSeq" : "sparkleSeq", { n: res.n, gap: gap }); else Sound.play("clear", res.n);
     var stinger = [null, "nice", "great", "amazing", "unbelievable"][tier.tier];
     if (stinger) Sound.play(stinger, tier.cheer);
     vibrate(tier.tier >= 3 ? [40, 40, 60] : tier.tier >= 1 ? 30 : 15);
@@ -676,14 +996,14 @@
     G.showCall(m, res.n, true);
     showCombo();
     var sub = res.n >= L.BIG_BALL_MIN ? "ダンクボール出現！ タップで発動" : res.n >= L.BALL_MIN ? "ボール出現！ タップで発動" : null;
-    if (tier.word) bigText(tier.word, "t" + tier.tier, { sub: sub, ms: 1100 + tier.tier * 100 });
+    if (tier.word) bigText(tier.word, "t" + tier.tier, { sub: sub, ms: 1100 + tier.tier * 100, look: look });
     if (tier.cutin) after(Math.min(popEnd, 120), function () { cutin(m, res.n, tier.cutin); });
-    if (tier.screenConfetti && window.FX) FX.rain(tier.screenConfetti, { spread: 600, life: 2600, fill: 0.55 });
+    if (tier.screenConfetti && window.FX) FX.rain(tier.screenConfetti, { spread: 600, life: 2600, fill: 0.55, colors: look === "rainbow" ? RAINBOW_FEW : null });
     if (tier.wave) G.fx.waves.push({ t: 0 });
     if (tier.fireworks && window.FX) {
       var c0 = FX.centerOf(G.canvas);
       for (var f = 0; f < tier.fireworks; f++) {
-        FX.firework(c0.x + (f % 2 ? 1 : -1) * G.W * (0.18 + 0.12 * f / tier.fireworks), c0.y - G.H * (0.15 + 0.1 * (f % 3)), 150 + f * 260);
+        FX.firework(c0.x + (f % 2 ? 1 : -1) * G.W * (0.18 + 0.12 * f / tier.fireworks), c0.y - G.H * (0.15 + 0.1 * (f % 3)), 150 + f * 260, look === "rainbow" ? RAINBOW_FEW : null);
       }
     }
     if (buzzer) buzzerBeater();
@@ -886,8 +1206,7 @@
     var slot = G.lineup.indexOf(m);
     var title = G.nameHtml(m);
     var sub = m.type === "player" ? "" : "<div class='call-role'>" + esc(m.role || "") + "</div>";
-    band.className = "callband " + (called ? "called" : "drag");
-    
+    band.className = "callband " + (called ? "called" : "drag line-t" + L.lineTier(n));   // なぞり中はラインと同じ段階の色
     band.innerHTML = "";
     var av = G.styleRing(Faces.avatar(m, "var(--call-av)"), slot);
     av.classList.add("call-av");

@@ -70,7 +70,9 @@
   ["sound", "vibrate", "reduce"].forEach(function (k) {
     $("set-" + k).addEventListener("change", function (e) {
       var key = k === "reduce" ? "reduceMotion" : k;
-      S.data.settings[key] = e.target.checked; S.save(); applySettings();
+      if (k === "sound") S.setSound(e.target.checked);
+      else { S.data.settings[key] = e.target.checked; S.save(); }
+      applySettings();
       if (k === "vibrate" && e.target.checked && navigator.vibrate) navigator.vibrate(20);
     });
   });
@@ -594,7 +596,7 @@
       });
     },
     "sound-toggle": function () {
-      S.data.settings.sound = !S.data.settings.sound; S.save(); applySettings();
+      S.setSound(!S.data.settings.sound); applySettings();
       if (S.data.settings.sound) Sound.play("tap");
     },
     "pause": function () { pauseGame(); },
@@ -664,17 +666,27 @@
     im.draggable = false;
     im.addEventListener("error", function () { im.style.visibility = "hidden"; });
   });
-  // 保存された設定が「音オン」でも、ブラウザの制限で最初の操作までは鳴らせない
   document.body.classList.toggle("reduce", reduceOn());
   G.vibrate = !!S.data.settings.vibrate;
   G.reduce = reduceOn();
   soundLabels();
-  if (S.data.settings.sound) {
-    document.addEventListener("pointerdown", function once() {
-      document.removeEventListener("pointerdown", once);
-      applySettings();
-    });
+
+  /* ---------- 音を鳴らし始める ----------
+   * 設定が ON でも、ブラウザの制限で最初の操作までは鳴らせない。画面のどこかにふれたら AudioContext を作って鳴らす。
+   * タッチでは「指をふれた瞬間」はまだ操作と認められず、指を離したとき（touchend・click）に認められるので両方で試す。
+   * 画面に戻ったあとなどに止まっていれば、次の操作でもう一度動かす（そのため外さずに残す）。
+   */
+  function wakeAudio(e) {
+    if (!S.data.settings.sound) return;
+    var ua = navigator.userActivation;
+    if (ua && !ua.isActive) return;                                     // まだ鳴らせない（呼ぶと警告が出る）
+    if (e.target.closest && e.target.closest("[data-act='sound-toggle']")) return;   // OFF にする操作で一瞬鳴らさない
+    if (!Sound.enabled) Sound.setEnabled(true); else Sound.unlock();
+    if (!document.hidden && $("modal-pause").hidden) Sound.startBgm();
   }
+  ["pointerdown", "mousedown", "touchstart", "touchend", "pointerup", "click", "keydown"].forEach(function (t) {
+    document.addEventListener(t, wakeAudio, { capture: true, passive: true });
+  });
 
   Faces.init(MEMBERS, function () { document.body.classList.add("ready"); });
   show("title");

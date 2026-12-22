@@ -270,6 +270,26 @@ t("つないだ数で段階が分かれる（3〜4／5〜6／7〜9／10〜14／1
   eq(L.chainTier(5).word, "NICE!"); eq(L.chainTier(7).word, "GREAT!"); eq(L.chainTier(10).word, "AMAZING!"); eq(L.chainTier(15).word, "UNBELIEVABLE!");
   eq(L.chainTier(4).word, null);
 });
+t("ラインの段階：1〜2 グレー／3〜4 オレンジ／5〜6 太い／7〜9 炎／10〜 レインボー", function () {
+  var want = { 1: 0, 2: 0, 3: 1, 4: 1, 5: 2, 6: 2, 7: 3, 8: 3, 9: 3, 10: 4, 11: 4, 42: 4 };
+  Object.keys(want).forEach(function (n) { eq(L.lineTier(+n), want[n], n + " 個"); });
+});
+t("消える演出の段階は、いつもラインの段階と同じ関数から決まる", function () {
+  var kinds = ["orange", "orange", "ring", "flame", "rainbow"], orig = L.lineTier;
+  for (var n = 3; n <= 42; n++) [false, true].forEach(function (r) {
+    eq(L.clearFx(n, r).tier, L.lineTier(n), n + " 個"); eq(L.clearFx(n, r).kind, kinds[L.lineTier(n)], n + " 個");
+  });
+  try { L.lineTier = function () { return 3; }; eq(L.clearFx(4).kind, "flame", "境目を別に持っていない"); }
+  finally { L.lineTier = orig; }
+});
+t("消える演出：粒の合計は上限内・15 個からさらに増える・動きを減らすとごく少ない", function () {
+  for (var n = 3; n <= 42; n++) ok(L.clearFx(n).per * n <= L.FX_PARTICLE_BUDGET, n + " 個");
+  ok(L.clearFx(15).per > L.clearFx(14).per && L.clearFx(15).big > L.clearFx(14).big);
+  eq(L.clearFx(10, true).per, 1); eq(L.clearFx(10, true).big, 0);
+});
+t("ラインがオレンジになる数は、消せる最小の数と同じ", function () {
+  eq(L.lineTier(L.MIN_CHAIN - 1), 0); eq(L.lineTier(L.MIN_CHAIN), 1);
+});
 t("段階が上がるほど派手になる（ゆれ・粒・得点の文字）・カットインは 10 個から", function () {
   for (var n = 4; n <= 20; n++) {
     var a = L.chainTier(n - 1), b = L.chainTier(n);

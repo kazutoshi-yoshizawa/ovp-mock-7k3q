@@ -8,7 +8,8 @@
     try { reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { /* */ }
     return {
       v: 1,
-      settings: { sound: false, vibrate: true, reduceMotion: reduce },
+      // soundSet：サウンドを自分で切り替えたことがある印。無い人は既定（ON）として扱う
+      settings: { sound: true, soundSet: false, vibrate: true, reduceMotion: reduce },
       seenHowto: false,
       stats: { plays: 0, best: 0, maxChain: 0, maxCascade: 0, fevers: 0, quizCorrect: 0 },
       top: [],          // [{score, date}] 上位 10 回
@@ -37,8 +38,14 @@
         var raw = localStorage.getItem(KEY);
         if (raw) d = merge(d, JSON.parse(raw));
       } catch (e) { /* 壊れていたら初期値 */ }
+      if (!d.settings.soundSet) d.settings.sound = true;   // 既定が OFF だった頃の保存データもここで ON になる
       Store.data = d;
       return d;
+    },
+    /** サウンドの切り替え（本人が選んだ印も残す） */
+    setSound: function (on) {
+      Store.data.settings.sound = !!on; Store.data.settings.soundSet = true;
+      Store.save();
     },
     save: function () {
       try { localStorage.setItem(KEY, JSON.stringify(Store.data)); } catch (e) { /* 容量不足などは無視 */ }

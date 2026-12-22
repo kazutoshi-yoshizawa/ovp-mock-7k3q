@@ -207,6 +207,18 @@ button { font-family: inherit; }
 .callband.idle { justify-content: center; }
 .call-hint { font-size: 17px; font-weight: 800; text-align: center; line-height: 1.4; color: var(--text); }
 .callband.drag { border-color: var(--line); background: var(--panel-2); }
+/* なぞり中の帯はラインと同じ段階の色（虹はこの数字と枠だけ） */
+.callband.line-t0 { border-color: #6E6E76; }
+.callband.line-t0 .call-count { color: #A6A6AE; }
+.callband.line-t1 { border-color: var(--orange); }
+.callband.line-t1 .call-count { color: #FF8A24; }
+.callband.line-t2 { border-color: var(--orange-l); box-shadow: 0 0 12px rgba(237,109,0,.45); }
+.callband.line-t2 .call-count { color: var(--orange-l); }
+.callband.line-t3 { border-color: #FF5A14; box-shadow: 0 0 12px rgba(255,80,10,.5); }
+.callband.line-t4 { border-color: transparent; background: linear-gradient(var(--panel-2), var(--panel-2)) padding-box, linear-gradient(90deg, #FF5C5C, #F5A623, #D9D021, #3FCF6B, #35C3E8, #7C8CFF, #E56BE0) border-box; }
+.callband.line-t3 .call-count, .callband.line-t4 .call-count { color: transparent; text-shadow: none; -webkit-background-clip: text; background-clip: text; }
+.callband.line-t3 .call-count { background-image: linear-gradient(180deg, #FFD95A 15%, #FF7A00 55%, #E8330A 90%); }
+.callband.line-t4 .call-count { background-image: linear-gradient(90deg, #FF5C5C, #F5A623, #D9D021, #3FCF6B, #35C3E8, #7C8CFF, #E56BE0); }
 .callband.called { border-color: var(--orange); background: linear-gradient(90deg, rgba(237,109,0,.28), var(--panel) 70%); }
 .callband.pop .call-text, .callband.pop .call-av { animation: callPop .35s ease-out; }
 @keyframes callPop { from { transform: scale(.85); opacity: .3; } to { transform: none; opacity: 1; } }
@@ -459,6 +471,15 @@ body.reduce .confetti { display: none; }
 .bt-t3, .bt-t4 { color: #fff; top: 36%; letter-spacing: .03em; -webkit-text-stroke: 3px var(--orange-d);
   text-shadow: 0 6px 0 #000, 0 0 24px rgba(255,154,60,1), 0 0 48px rgba(237,109,0,.7); animation-name: bigSlam; }
 .bt-t4 { color: #FFE2B8; }
+/* 炎・虹の掛け声：黒いふちの文字の上に、グラデーションの文字を重ねる（色は動かさない） */
+.bt-flame, .bt-rainbow { color: #fff; -webkit-text-stroke-color: #0B0B0C; }
+.bt-flame { text-shadow: 0 5px 0 #000, 0 0 22px rgba(255,80,10,.9); }
+.bt-rainbow { text-shadow: 0 6px 0 #000, 0 0 22px rgba(255,255,255,.35); }
+.bt-flame .bt-main, .bt-rainbow .bt-main { position: relative; }
+.bt-flame .bt-main::after, .bt-rainbow .bt-main::after { content: attr(data-text); position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+  color: transparent; -webkit-text-stroke: 0; text-shadow: none; -webkit-background-clip: text; background-clip: text; }
+.bt-flame .bt-main::after { background-image: linear-gradient(180deg, #FFE27A 18%, #FF8A1A 55%, #E8330A 88%); }
+.bt-rainbow .bt-main::after { background-image: linear-gradient(90deg, #FF5C5C, #F5A623, #D9D021, #3FCF6B, #35C3E8, #7C8CFF, #E56BE0); }
 .bt-chain { animation-name: bigSlam; }
 @keyframes bigSlam {
   0% { opacity: 0; transform: translate(-50%, -50%) scale(2.1); }

@@ -1,4 +1,4 @@
-/* 音：Web Audio でプログラムから鳴らす（音声ファイル・外部の素材なし）。最初はオフ。
+/* 音：Web Audio でプログラムから鳴らす（音声ファイル・外部の素材なし）。既定は ON（最初の操作のときに鳴り始める）。
  *
  * BGM：テンポ 104 のヒップホップ／ファンク寄りのビート（オリジナルの短いフレーズだけ）。
  *   太いキック／スネア＋クラップ／刻むハイハット／うねるベース（サブ＋軽い歪み）／ブラスのスタブ／
@@ -352,6 +352,11 @@
     sfx = new Engine(ctx, sfxBus);
     return ctx;
   }
+  /** 止まっていたら動かす（iPhone は電話などのあと interrupted になる）。操作のハンドラの中で呼ぶと確実 */
+  function wake() {
+    if (!ctx || ctx.state === "running" || ctx.state === "closed") return;
+    try { var p = ctx.resume(); if (p && p.catch) p.catch(function () { /* 次の操作でまた試す */ }); } catch (e) { /* */ }
+  }
   function pump() { if (bgmOn && ctx) eng.scheduleUntil(ctx.currentTime + LOOKAHEAD); }
 
   var Sound = {
@@ -361,7 +366,7 @@
       enabled = !!on;
       if (enabled) {
         if (!ensure()) return;
-        if (ctx.state === "suspended") ctx.resume();
+        wake();
         master.gain.value = 0.9;
       } else if (ctx) {
         Sound.stopBgm();
@@ -370,10 +375,10 @@
       }
     },
     /** 画面にふれたときに呼ぶ（ブラウザの自動再生制限を外す） */
-    unlock: function () { if (enabled && ctx && ctx.state === "suspended") ctx.resume(); },
+    unlock: function () { if (enabled) wake(); },
     startBgm: function () {
       if (!enabled || !ensure() || bgmOn) return;
-      if (ctx.state === "suspended") ctx.resume();
+      wake();
       bgmOn = true;
       // 止めた位置の次の小節の頭から続ける
       eng.step = Math.ceil(eng.step / 16) * 16;
@@ -425,18 +430,34 @@
           E.osc("sine", midi(64 + [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19, 21, 23, 24][n - 1]), t, 0.005, 0.25, 0.12);
           break;
         }
+        case "lineup": { // ラインの段階が上がった合図（1：オレンジ → 4：レインボー。段階ごとに高く）
+          var lt = Math.max(1, Math.min(arg || 1, 4)), lm = [76, 79, 83, 88][lt - 1];
+          E.osc("triangle", midi(lm), t, 0.004, 0.13, 0.1);
+          E.osc("triangle", midi(lm + 7), t + 0.05, 0.004, 0.11, 0.16);
+          if (lt === 3) E.bandNoise(t, 0.05, 0.1, 0.25, 500, 0.8, null, 1800);            // 「ボッ」と火がつく
+          if (lt === 4) E.osc("sine", midi(lm + 12), t + 0.1, 0.004, 0.09, 0.25);
+          break;
+        }
         case "clear": { // 消えた
           var k = Math.min(arg || 3, 12);
           [0, 4, 7, 12].forEach(function (iv, i) { E.osc("triangle", midi(72 + iv + (k - 3)), t + i * 0.04, 0.005, 0.22, 0.18); });
           E.bandNoise(t, 0.005, 0.15, 0.15, 4000, 0.6);
           break;
         }
-        case "popSeq": { // なぞった順に連続ではじける（音程が上がっていく）
-          var cnt = arg.n, gap = arg.gap / 1000;
-          for (var i = 0; i < cnt; i++) {
-            var tt = t + i * gap, m = 67 + Math.min(i, 24);
-            E.osc("triangle", midi(m), tt, 0.003, 0.16, 0.1);
-            E.osc("sine", midi(m + 12), tt, 0.003, 0.08, 0.08);
+        case "flameSeq": { // なぞった順に「ボッ」と火がつく（音程が上がっていく）
+          for (var fi = 0; fi < arg.n; fi++) {
+            var ft0 = t + fi * arg.gap / 1000, up = Math.pow(2, Math.min(fi, 14) / 9);
+            E.bandNoise(ft0, 0.014, 0.3, 0.17, 300 * up, 0.9, null, 950 * up);
+            E.osc("sine", 150 * up, ft0, 0.004, 0.2, 0.12, o, 75 * up);
+          }
+          break;
+        }
+        case "sparkleSeq": { // なぞった順にきらめく高い音（長音階で上がる）
+          var scale = [0, 2, 4, 5, 7, 9, 11], cn = arg.n;
+          for (var si = 0; si < cn; si++) {
+            var st0 = t + si * arg.gap / 1000, dg = Math.min(si, 17), note = 76 + 12 * Math.floor(dg / 7) + scale[dg % 7];
+            E.osc("sine", midi(note), st0, 0.003, 0.15, 0.22);
+            E.osc("triangle", midi(note + 12), st0 + 0.012, 0.003, 0.045, 0.16);
           }
           break;
         }

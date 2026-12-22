@@ -91,14 +91,14 @@
       }
       start();
     },
-    /** 花火のような粒（丸く広がってゆっくり消える）。delay：ms */
-    firework: function (x, y, delay) {
+    /** 花火のような粒（丸く広がってゆっくり消える）。delay：ms、colors：色の一覧（省くとオレンジ系） */
+    firework: function (x, y, delay, colors) {
       setup();
-      var n = room(36), col = ["#FF9A3C", "#FFC870", "#ffffff"][Math.floor(Math.random() * 3)];
+      var n = room(36), col = ["#FF9A3C", "#FFC870", "#ffffff"][Math.floor(Math.random() * 3)];   // 色の一覧があるときは円に沿って順に並べる
       for (var i = 0; i < n; i++) {
         var a = (i / n) * Math.PI * 2, sp = 0.16 + Math.random() * 0.05;
         parts.push({ kind: "spark", x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, rot: 0, vr: 0, ph: 0,
-          w: 2.2 + Math.random() * 1.2, h: 0, color: i % 4 === 0 ? "#ED6D00" : col, t: -(delay || 0), life: 1100 + Math.random() * 300 });
+          w: 2.2 + Math.random() * 1.2, h: 0, color: colors ? colors[Math.floor(i / n * colors.length)] : i % 4 === 0 ? "#ED6D00" : col, t: -(delay || 0), life: 1100 + Math.random() * 300 });
       }
       start();
     },

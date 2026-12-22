@@ -456,6 +456,32 @@
     { min: 10, word: "AMAZING!", particles: 14, shake: 9, popSeq: true, rings: true, cheer: 1.6, horn: true, cutin: 1, screenConfetti: 90, wave: false, fireworks: 0, scoreScale: 1.9 },
     { min: 15, word: "UNBELIEVABLE!", particles: 16, shake: 12, popSeq: true, rings: true, cheer: 3, horn: true, cutin: 2, screenConfetti: 140, wave: true, fireworks: 4, scoreScale: 2.2 }
   ];
+  /**
+   * なぞっている最中のライン（とコマの輪・上の帯）の段階。消したあとの掛け声の段階（chainTier）とは別。
+   * 0：1〜2 個 グレー（まだ消せない）／1：3〜4 オレンジ／2：5〜6 太いオレンジ＋光／3：7〜9 炎／4：10 個以上 レインボー
+   */
+  L.LINE_TIER_MIN = [1, 3, 5, 7, 10];
+  L.lineTier = function (n) {
+    var tier = 0;
+    for (var i = 0; i < L.LINE_TIER_MIN.length; i++) if (n >= L.LINE_TIER_MIN[i]) tier = i;
+    return tier;
+  };
+  /**
+   * コマが消える演出。段階はなぞり中のラインと同じ lineTier で決める（別の境目は持たない）。
+   * kind：orange＝はじける／ring＝光の輪／flame＝燃え上がる／rainbow＝虹の粒。
+   * per：1 コマの粒の数（合計は FX_PARTICLE_BUDGET 以内）、big：盤面に広がる大きな輪の数、life：1 コマの演出の長さ（ms）
+   */
+  L.CLEAR_KINDS = ["orange", "orange", "ring", "flame", "rainbow"];
+  L.clearFx = function (n, reduce) {
+    var tier = L.lineTier(n), kind = L.CLEAR_KINDS[tier], top = L.chainTier(n).tier >= 4;   // top：UNBELIEVABLE! のときはさらに増やす
+    var per = { orange: 6, ring: 18, flame: 11, rainbow: top ? 14 : 11 }[kind];
+    per = Math.max(1, Math.min(per, Math.floor(L.FX_PARTICLE_BUDGET / n)));
+    return {
+      tier: tier, kind: kind, per: reduce ? 1 : per,
+      big: reduce ? 0 : { orange: 0, ring: 1, flame: 0, rainbow: top ? 3 : 1 }[kind],
+      life: reduce ? 260 : { orange: 320, ring: 320, flame: 520, rainbow: 420 }[kind]
+    };
+  };
   L.chainTier = function (n, reduce) {
     var tier = 0;
     for (var i = 0; i < L.CHAIN_TIERS.length; i++) if (n >= L.CHAIN_TIERS[i].min) tier = i;
