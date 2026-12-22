@@ -196,15 +196,20 @@ t("経験値からレベル", function () {
   eq(L.levelFromExp(0), 1); eq(L.levelFromExp(19), 1); eq(L.levelFromExp(20), 2); eq(L.levelFromExp(300), 5); eq(L.levelFromExp(9999), 5);
   eq(L.nextLevelExp(25), 60); eq(L.nextLevelExp(300), null);
 });
-t("抽選に inGame=false が出ない・選手 4＋（HC・バルト・クルー）1（全員データを渡しても 500 回）", function () {
+t("抽選：選手 4＋（バルト・クルー）1＋HC（最後）。inGame=false は出ない（全員データを渡しても 500 回）", function () {
   var rng = L.rng(21);
   for (var k = 0; k < 500; k++) {
     var lu = L.pickLineup(ALL, {}, rng);
-    eq(lu.length, 5);
-    eq(lu.filter(function (m) { return m.type === "player"; }).length, 4);
+    eq(lu.length, 6);
+    eq(lu[L.HC_SLOT].id, "s1"); eq(lu.filter(L.isCoach).length, 1);
+    var five = lu.slice(0, 5);
+    eq(five.filter(function (m) { return m.type === "player"; }).length, 4);
+    eq(five.filter(function (m) { return m.type === "mascot" || m.type === "crew"; }).length, 1);
     ok(lu.every(function (m) { return !outIds[m.id]; }), "inGame=false が出た");
     var subs = L.pickSubs(lu, ALL, {}, rng);
+    eq(subs.length, 2);
     ok(subs.every(function (s) { return !outIds[s.in.id]; }), "交代で inGame=false が出た");
+    ok(subs.every(function (s) { return !L.isCoach(s.in) && !L.isCoach(s.out) && s.slot !== L.HC_SLOT; }), "HC が入れかわった");
   }
 });
 t("出ていない人が優先", function () {
@@ -407,6 +412,89 @@ t("プチ情報の回答 a はすべて qa.js の回答と完全一致", functio
 t("プチ情報は選手だけ・p5 とそれ以外の人には無い", function () {
   Object.keys(TRIVIA).forEach(function (id) { ok(/^p\d+$/.test(id) && id !== "p5", id); });
   ok(!TRIVIA.s1 && !TRIVIA.m1 && !TRIVIA.c1 && !TRIVIA.p5);
+});
+
+console.log("HC の作戦");
+t("HC はどの顔の列にも混ざる：HC 始まり・途中・HC だけ", function () {
+  var g = grid(["5005", "5511"]);
+  var a = [P(0, 0), P(0, 1), P(0, 2)]; ok(L.pathValid(g, a)); eq(L.pathSlot(g, a), 0); eq(L.pathHC(g, a), 1);   // HC 始まり
+  ok(L.pathValid(g, [P(0, 1), P(1, 0), P(0, 0)])); ok(L.pathValid(g, [P(0, 1), P(1, 1), P(0, 2)]));                // 途中・終わり
+  var h = [P(0, 0), P(1, 0), P(1, 1)]; ok(L.pathValid(g, h)); eq(L.pathSlot(g, h), null);
+  var res = L.clearChain(g, h, L.rng(1)); eq(res.slot, L.HC_SLOT); eq(res.hc, 3); eq(res.n, 3);
+});
+t("HC をはさんで別の顔には渡れない。HC だけのうちはどの顔にも伸ばせる", function () {
+  var g = grid(["051"]);
+  ok(!L.pathValid(g, [P(0, 0), P(0, 1), P(0, 2)]));
+  eq(L.extendPath(g, [P(0, 0), P(0, 1)], P(0, 2)).length, 2);
+  eq(L.extendPath(g, [P(0, 1)], P(0, 2)).length, 2); eq(L.extendPath(g, [P(0, 1)], P(0, 0)).length, 2);
+});
+t("HC も 1 個と数える：HC 込み 7 個でボール、列の顔は HC 以外の最初のコマ", function () {
+  var g = grid(["5522222", "0101010"]), path = []; for (var c = 0; c < 7; c++) path.push(P(0, c));
+  var res = L.clearChain(g, path, L.rng(1)); eq(res.n, 7); eq(res.slot, 2); eq(res.hc, 2); ok(res.ball);
+});
+t("手づまり・ヒントが HC を万能として見る", function () {
+  ok(!L.isStuck(grid(["052", "340", "121"])), "0-5-0 でつながる");
+  ok(L.isStuck(grid(["051", "234", "100"])), "HC をはさんだ別の顔どうしは数えない");
+  var rng = L.rng(8);
+  for (var k = 0; k < 300; k++) {
+    var g = L.newBoard(rng, 5, null, null, 0.13);
+    ok(!L.isStuck(g)); var h = L.findHint(g); ok(h && h.length >= 3 && L.pathValid(g, h), "ヒントの道がなぞれない");
+  }
+});
+t("まぜ直しで HC の数は変わらず、最後の手段でも HC は消えない", function () {
+  var rng = L.rng(5);
+  for (var k = 0; k < 100; k++) {
+    var g = grid(["051", "234", "100"]);
+    L.ensureMove(g, rng, 5); ok(!L.isStuck(g));
+    eq(g.flat().filter(L.isHC).length, 1);
+  }
+});
+t("ボールの爆発で消えた HC も数えられる", function () {
+  var g = grid(["515", "0B0", "123"]), res = L.explodeBall(g, P(1, 1)), n = 0;
+  res.waves.forEach(function (w) { w.faces.forEach(function (f) { if (L.isHC(f.cell)) n++; }); });
+  eq(n, 2);
+});
+t("HC の出る割合：8%・13%（最初の盤面も補充も）、指定なしなら出ない", function () {
+  [[L.HC_RATE, 0.08], [L.HC_RATE_CHASE, 0.13], [undefined, 0]].forEach(function (x) {
+    eq(x[0] || 0, x[1]);
+    var rng = L.rng(77), n = 0, all = 0, m = 0, mall = 0;
+    for (var k = 0; k < 2000; k++) {
+      var g = L.emptyGrid(7, 6); L.refill(g, rng, 5, 0.3, x[0]);
+      g.flat().forEach(function (c) { all++; if (L.isHC(c)) n++; });
+      if (k < 500) L.newBoard(rng, 5, null, null, x[0]).flat().forEach(function (c) { mall++; if (L.isHC(c)) m++; });
+    }
+    ok(Math.abs(n / all - x[1]) < 0.005, "補充 " + n / all); ok(Math.abs(m / mall - x[1]) < 0.01, "最初の盤面 " + m / mall);
+  });
+});
+t("13% になるのは、後半で自己ベストのペースを追っているときだけ", function () {
+  var behind = L.compareBest(1000, 60000, null, 40000), ahead = L.compareBest(55000, 60000, null, 40000), none = L.compareBest(0, 0, null, 40000);
+  eq(L.hcRate(2, behind), 0.13); eq(L.hcRate(1, behind), 0.08); eq(L.hcRate(2, ahead), 0.08); eq(L.hcRate(2, none), 0.08);
+});
+t("倍率の段階：3→×1、4→×1.2、8→×1.5、12 以上→×2（上限）", function () {
+  [[0, 1], [3, 1], [4, 1.2], [7, 1.2], [8, 1.5], [11, 1.5], [12, 2], [40, 2]].forEach(function (x) { eq(L.hcStep(x[0]).mult, x[1], x[0] + " 個"); });
+  var s = L.hcStep(6); eq(s.filled, 2); eq(s.need, 2); eq(s.next, 1.5); eq(L.hcStep(12).next, null);
+  eq(L.hcStep(4).call, "COACH'S CALL!"); eq(L.hcStep(8).call, "GAME PLAN!"); eq(L.hcStep(12).call, "MASTER PLAN!");
+});
+t("段階が上がった倍率は、次の得点から", function () {
+  var a = L.scoreMove(3, 1, 1000, { combo: 1 }); eq(a.points, 1000); eq(a.hc, 4); eq(a.up.mult, 1.2);
+  var b = L.scoreMove(a.hc, 0, 1000, { combo: 1 }); eq(b.points, 1200); eq(b.up, null);
+  var c = L.scoreMove(3, 9, 1000, { combo: 1 }); eq(c.points, 1000); eq(c.up.level, 3, "飛びこえたら上の段階だけ");
+});
+t("ブーストとは足し合わせ：×2／×2.2／×2.5／×3。ほかの倍率は掛け算のまま", function () {
+  [[0, 2000], [4, 2200], [8, 2500], [12, 3000]].forEach(function (x) { eq(L.scoreMove(x[0], 0, 1000, { combo: 1, fever: true }).points, x[1]); });
+  eq(L.scoreMove(8, 0, 1000, { combo: 1, buzzer: true }).points, 2250);
+  eq(L.finalScore(1000, { combo: 1, fever: true }), 2000, "HC 無しは今までどおり");
+});
+t("クイズの +1,000 には HC の倍率を掛けない（app.js は素点のまま足す）", function () {
+  eq(L.QUIZ_BONUS, 1000);
+  var app = fs.readFileSync(path.join(__dirname, "..", "js", "app.js"), "utf8"), game = fs.readFileSync(path.join(__dirname, "..", "js", "game.js"), "utf8");
+  ok(app.indexOf("G.addScore(L.QUIZ_BONUS)") >= 0);
+  var fn = game.slice(game.indexOf("G.addScore = "), game.indexOf("};", game.indexOf("G.addScore = "))); ok(fn && !/hc|boostMult|finalScore/i.test(fn), fn);
+});
+t("MVP はいちばん消した人。HC は除く", function () {
+  var by = {}; ALL.forEach(function (m) { by[m.id] = m; });
+  var r = L.pickMvp([by.p1, by.p2, by.s1], { p1: 5, p2: 9, s1: 30 }); eq(r.m.id, "p2"); eq(r.n, 9);
+  eq(L.pickMvp([by.p1, by.s1], { s1: 3 }), null);
 });
 
 console.log("\n" + pass + " 件 OK / " + fail + " 件 NG");

@@ -12,12 +12,14 @@
   /**
    * canvas に text（0〜9・コロン・空白＝全部消灯）を描く。canvas の大きさも合わせる。
    * o.pitch：粒の間隔（px）、o.thick：セグメントの太さ（粒の列の数）、o.len：セグメントの長さ（粒の数）、
-   * o.color：amber / red、o.off：消えている粒も描く、o.rim：点いた粒の下に、数字の形の暗い影を敷く（写真の上に浮かべるとき）
+   * o.color：amber / red、o.off：消えている粒も描く、o.rim：点いた粒の下に敷く、数字の形の暗い影の濃さ（0〜1。写真の上に浮かべるとき）、
+   * o.glow：にじみの強さ（省くと 0.34）、o.glowR：にじみの広さ（粒の間隔の何倍か。省くと 1.25）
    */
   function draw(canvas, text, o) {
     var dpr = Math.min(window.devicePixelRatio || 1, 3), p = Math.max(1, Math.round(o.pitch * dpr));   // 粒の間隔を画素に合わせる（粒の形がそろう）
     var col = COLORS[o.color], pad = Math.round(p * (o.pad == null ? 0.5 : o.pad)), gap = Math.round(p * o.thick * 0.9);
     var gl = String(text).split("").map(function (ch) { return L.ledGlyph(ch, o.thick, o.len); });
+    var gR = o.glowR || 1.25;
     var w = pad * 2 + gap * (gl.length - 1), h = pad * 2 + gl[0].h * p;
     gl.forEach(function (x) { w += x.w * p; });
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; canvas.style.width = w / dpr + "px"; canvas.style.height = h / dpr + "px"; }
@@ -32,14 +34,14 @@
       x0 += x.w * p + gap;
     });
     if (o.rim) {                                                          // 数字の形の暗い影（1 回で塗るので、重なっても濃くならない）
-      g.fillStyle = "rgba(6,6,6,.66)"; g.beginPath();
+      g.fillStyle = "rgba(6,6,6," + o.rim + ")"; g.beginPath();
       on.forEach(function (q) { g.moveTo(q[0] + p * 0.95, q[1]); g.arc(q[0], q[1], p * 0.95, 0, Math.PI * 2); });
       g.fill();
     }
     on.forEach(function (q) {                                             // にじみ
-      var gr = g.createRadialGradient(q[0], q[1], p * 0.3, q[0], q[1], p * 1.25);
-      gr.addColorStop(0, "rgba(" + col.glow + ",.34)"); gr.addColorStop(1, "rgba(" + col.glow + ",0)");
-      dot(q[0], q[1], p * 1.25, gr);
+      var gr = g.createRadialGradient(q[0], q[1], p * 0.3, q[0], q[1], p * gR);
+      gr.addColorStop(0, "rgba(" + col.glow + "," + (o.glow || 0.34) + ")"); gr.addColorStop(1, "rgba(" + col.glow + ",0)");
+      dot(q[0], q[1], p * gR, gr);
     });
     on.forEach(function (q) {
       var r = p * 0.43, gr = g.createRadialGradient(q[0], q[1], 0, q[0], q[1], r);

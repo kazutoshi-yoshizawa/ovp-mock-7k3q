@@ -15,6 +15,18 @@
   L.FEVER_TIME = 8000;       // ms
   L.LEVEL_EXP = [0, 20, 60, 150, 300]; // レベル 1〜5 に必要な経験値
 
+  /* ---------- HC の作戦（ヘッドコーチ＝どの顔ともつながる特別なコマ） ---------- */
+  L.HC_ID = "s1";
+  L.HC_SLOT = L.SLOTS;       // 盤面では 6 人目（slot 5）
+  L.HC_RATE = 0.08;          // 落ちてくるコマ（最初の盤面も）のうち HC の割合
+  L.HC_RATE_CHASE = 0.13;    // 後半で、自己ベストのペースを追っているとき
+  L.HC_STEPS = [             // その試合で消した HC の累計 → それ以降の得点の倍率
+    { at: 4, mult: 1.2, call: "COACH'S CALL!" },
+    { at: 8, mult: 1.5, call: "GAME PLAN!" },
+    { at: 12, mult: 2, call: "MASTER PLAN!" }
+  ];
+  L.QUIZ_BONUS = 1000;       // ハーフタイムクイズの正解（HC の倍率は掛けない）
+
   /* ---------- 乱数 ---------- */
   L.rng = function (seed) {
     var s = (seed === undefined ? (Date.now() ^ (Math.random() * 1e9)) : seed) >>> 0;
@@ -38,6 +50,7 @@
   L.face = function (slot) { return { t: "f", s: slot }; };
   L.ball = function (big) { return { t: "b", big: !!big }; };
   L.isFace = function (c) { return !!c && c.t === "f"; };
+  L.isHC = function (c) { return L.isFace(c) && c.s === L.HC_SLOT; };
   L.isBall = function (c) { return !!c && c.t === "b"; };
 
   L.emptyGrid = function (rows, cols) {
@@ -61,10 +74,17 @@
     return false;
   }
 
+  /** 列の顔＝列の中の HC 以外の最初のコマ。まだ HC だけ（または空）なら null */
+  L.pathSlot = function (g, path) {
+    for (var i = 0; i < path.length; i++) { var c = L.at(g, path[i]); if (L.isFace(c) && !L.isHC(c)) return c.s; }
+    return null;
+  };
+  L.pathHC = function (g, path) { return path.filter(function (p) { return L.isHC(L.at(g, p)); }).length; };
+
   /**
    * なぞりの更新。新しい path を返す（変化がなければ同じ配列）。
    * - 1 つ前のマスに戻ると最後を取り消す
-   * - となり・同じ顔・まだ通っていないマスなら伸ばす
+   * - となり・列の顔と同じか HC・まだ通っていないマスなら伸ばす
    */
   L.extendPath = function (g, path, p) {
     var cell = L.at(g, p);
@@ -78,18 +98,18 @@
     }
     if (inPath(path, p)) return path;
     if (!L.isAdj(last, p)) return path;
-    var first = L.at(g, path[0]);
-    if (!L.isFace(cell) || cell.s !== first.s) return path;
+    if (!L.isFace(cell)) return path;
+    var slot = L.pathSlot(g, path);
+    if (!L.isHC(cell) && slot !== null && cell.s !== slot) return path;
     return path.concat([{ r: p.r, c: p.c }]);
   };
 
   L.pathValid = function (g, path) {
     if (path.length < L.MIN_CHAIN) return false;
-    var first = L.at(g, path[0]);
-    if (!L.isFace(first)) return false;
+    var slot = L.pathSlot(g, path);
     for (var i = 0; i < path.length; i++) {
       var c = L.at(g, path[i]);
-      if (!L.isFace(c) || c.s !== first.s) return false;
+      if (!L.isFace(c) || (!L.isHC(c) && c.s !== slot)) return false;
       if (i > 0 && !L.isAdj(path[i - 1], path[i])) return false;
       for (var j = 0; j < i; j++) if (samePos(path[j], path[i])) return false;
     }
@@ -107,19 +127,21 @@
     return out;
   }
 
-  /** 同じ顔で 8 方向につながったかたまり（大きい順） */
+  /** 同じ顔（と、どの顔にもなれる HC）で 8 方向につながったかたまり（大きい順）。HC は、となりの顔ごとのかたまりに重ねて入る */
   L.components = function (g) {
     var rows = g.length, cols = g[0].length;
-    var seen = L.emptyGrid(rows, cols), comps = [];
+    var seen = {}, comps = [];   // seen：顔（slot）ごと
     for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) {
       var cell = g[r][c];
-      if (seen[r][c] || !L.isFace(cell)) continue;
-      var comp = [], stack = [{ r: r, c: c }]; seen[r][c] = true;
+      if (!L.isFace(cell)) continue;
+      var sn = seen[cell.s] || (seen[cell.s] = L.emptyGrid(rows, cols));
+      if (sn[r][c]) continue;
+      var comp = [], stack = [{ r: r, c: c }]; sn[r][c] = true;
       while (stack.length) {
         var p = stack.pop(); comp.push(p);
         neighbors(g, p).forEach(function (q) {
           var qc = g[q.r][q.c];
-          if (!seen[q.r][q.c] && L.isFace(qc) && qc.s === cell.s) { seen[q.r][q.c] = true; stack.push(q); }
+          if (!sn[q.r][q.c] && L.isFace(qc) && (qc.s === cell.s || L.isHC(qc))) { sn[q.r][q.c] = true; stack.push(q); }
         });
       }
       comps.push({ slot: cell.s, cells: comp });
@@ -159,7 +181,7 @@
           var last = path[path.length - 1];
           neighbors(g, last).forEach(function (q) {
             var qc = g[q.r][q.c];
-            if (L.isFace(qc) && qc.s === comp.slot && !inPath(path, q)) stack.push(path.concat([q]));
+            if (L.isFace(qc) && (qc.s === comp.slot || L.isHC(qc)) && !inPath(path, q)) stack.push(path.concat([q]));
           });
         }
       }
@@ -169,11 +191,11 @@
   };
 
   /* ---------- 盤面づくり・まぜ直し ---------- */
-  /** 新しい盤面。必ず 3 つ以上つながる場所がある */
-  L.newBoard = function (rng, nSlots, rows, cols) {
+  /** 新しい盤面。必ず 3 つ以上つながる場所がある。hcRate：HC の割合（省くと出ない） */
+  L.newBoard = function (rng, nSlots, rows, cols, hcRate) {
     rows = rows || L.ROWS; cols = cols || L.COLS; nSlots = nSlots || L.SLOTS;
     var g = L.emptyGrid(rows, cols);
-    L.refill(g, rng, nSlots, 0.3);
+    L.refill(g, rng, nSlots, 0.3, hcRate);
     L.ensureMove(g, rng, nSlots);
     return g;
   };
@@ -199,6 +221,7 @@
     // どうしても無いとき：いちばん下の段の左 3 マスを同じ顔にそろえる
     var R = rows - 1;
     for (var k = 0; k < 3; k++) {
+      if (L.isHC(g[R][k])) continue;
       if (L.isFace(g[R][k])) g[R][k].s = 0; else g[R][k] = L.face(0);
     }
     return g;
@@ -207,11 +230,13 @@
   /* ---------- 消す ---------- */
   /**
    * なぞった道を消す。7 個以上なら最後のマスにボールを置く。
-   * 返り値 { n, slot, removed:[{r,c,cell}], ball:{r,c,cell}|null }。無効な道なら null。
+   * 返り値 { n, slot, hc, removed:[{r,c,cell}], ball:{r,c,cell}|null }。無効な道なら null。
+   * slot は列の顔（HC だけの列は HC_SLOT）、hc は消した HC の数。n は HC も含む。
    */
   L.clearChain = function (g, path) {
     if (!L.pathValid(g, path)) return null;
-    var slot = L.at(g, path[0]).s, removed = [];
+    var slot = L.pathSlot(g, path), hc = L.pathHC(g, path), removed = [];
+    if (slot === null) slot = L.HC_SLOT;
     path.forEach(function (p) { removed.push({ r: p.r, c: p.c, cell: g[p.r][p.c] }); g[p.r][p.c] = null; });
     var ball = null, n = path.length;
     if (n >= L.BALL_MIN) {
@@ -220,7 +245,7 @@
       g[last.r][last.c] = b;
       ball = { r: last.r, c: last.c, cell: b };
     }
-    return { n: n, slot: slot, removed: removed, ball: ball };
+    return { n: n, slot: slot, hc: hc, removed: removed, ball: ball };
   };
 
   /** ボールが消す範囲：ふつう＝まわり 3×3、大きい＝十字（その行と列ぜんぶ） */
@@ -278,10 +303,10 @@
   };
 
   /**
-   * 空きを上から補充。friendly の確率で真下の顔と同じにして、つながりやすくする。
+   * 空きを上から補充。hcRate の確率で HC、残りは friendly の確率で真下の顔と同じにして、つながりやすくする。
    * 返り値 [{r,c,cell,drop}]（drop＝何マス上から落ちてくるか）
    */
-  L.refill = function (g, rng, nSlots, friendly) {
+  L.refill = function (g, rng, nSlots, friendly, hcRate) {
     var rows = g.length, cols = g[0].length, added = [];
     friendly = friendly || 0;
     for (var c = 0; c < cols; c++) {
@@ -290,7 +315,9 @@
       for (var r2 = rows - 1; r2 >= 0; r2--) {
         if (g[r2][c]) continue;
         var below = r2 + 1 < rows ? g[r2 + 1][c] : null;
-        var slot = (L.isFace(below) && rng() < friendly) ? below.s : ri(rng, nSlots);
+        var slot;
+        if (hcRate && rng() < hcRate) slot = L.HC_SLOT;
+        else slot = (L.isFace(below) && !L.isHC(below) && rng() < friendly) ? below.s : ri(rng, nSlots);
         var cell = L.face(slot);
         g[r2][c] = cell;
         added.push({ r: r2, c: c, cell: cell, drop: empties });
@@ -312,10 +339,33 @@
     result.waves.forEach(function (w, i) { sum += w.faces.length * L.BALL_FACE_POINT * L.cascadeMult(i); });
     return sum;
   };
-  /** 最終的な点（10 点単位） */
+  /**
+   * 消した HC の累計 n から、いまの段階。level 0〜3、mult：倍率、filled／need：次の段階までの 4 個のうち、たまった数・あと何個（MAX なら need 0）、next：次の倍率
+   */
+  L.hcStep = function (n) {
+    var level = 0;
+    L.HC_STEPS.forEach(function (s, i) { if (n >= s.at) level = i + 1; });
+    var cur = L.HC_STEPS[level - 1], nx = L.HC_STEPS[level];
+    return { level: level, mult: cur ? cur.mult : 1, call: cur ? cur.call : null, next: nx ? nx.mult : null, need: nx ? nx.at - n : 0, filled: nx ? n - (cur ? cur.at : 0) : 0 };
+  };
+  /** HC の倍率とブースト（＋1.0）は、掛け合わせずに足す */
+  L.boostMult = function (hcMult, fever) { return hcMult + (fever ? 1 : 0); };
+  /** 後半で自己ベストのペースを追っているときだけ、HC が出やすい。cmp は compareBest の結果 */
+  L.hcRate = function (half, cmp) { return half === 2 && cmp && cmp.mode !== "none" && cmp.diff < 0 ? L.HC_RATE_CHASE : L.HC_RATE; };
+  /**
+   * 1 回の消し（列・ボール）の得点と、HC の累計。倍率は消す前の累計で決まる（＝段階が上がった倍率は次の得点から）。
+   * 返り値 { points, hc：新しい累計, up：段階が上がったら hcStep の結果 }
+   */
+  L.scoreMove = function (hcBefore, hcGained, base, opts) {
+    var before = L.hcStep(hcBefore), after = L.hcStep(hcBefore + hcGained), o = {};
+    Object.keys(opts || {}).forEach(function (k) { o[k] = opts[k]; });
+    o.hc = before.mult;
+    return { points: L.finalScore(base, o), hc: hcBefore + hcGained, up: after.level > before.level ? after : null };
+  };
+  /** 最終的な点（10 点単位）。opts.hc：HC の倍率（省くと 1） */
   L.finalScore = function (base, opts) {
     opts = opts || {};
-    var m = L.comboMult(opts.combo || 1) * (opts.fever ? 2 : 1) * (opts.buzzer ? 1.5 : 1);
+    var m = L.comboMult(opts.combo || 1) * L.boostMult(opts.hc || 1, opts.fever) * (opts.buzzer ? 1.5 : 1);
     return Math.round(base * m / 10) * 10;
   };
   /** コンボ数の更新（前の消しから 2 秒以内なら +1） */
@@ -345,18 +395,26 @@
   L.gameMembers = function (members) { return members.filter(function (m) { return m.inGame !== false; }); };
   L.isCrew = function (m) { return m.type === "crew"; };
 
-  /** 選手 4 人＋「ヘッドコーチ・バルト・クルー」から 1 人。まだあまり出ていない人を優先 */
+  L.isCoach = function (m) { return !!m && m.id === L.HC_ID; };
+  /** いちばん消した人（ヘッドコーチは除く）。だれも消していなければ null */
+  L.pickMvp = function (played, perMember) {
+    var best = null, n = 0;
+    played.forEach(function (m) { var k = perMember[m.id] || 0; if (!L.isCoach(m) && k > n) { best = m; n = k; } });
+    return best ? { m: best, n: n } : null;
+  };
+
+  /** 選手 4 人＋「バルト・クルー」から 1 人（まだあまり出ていない人を優先）＋ヘッドコーチ（必ず最後＝HC_SLOT） */
   L.pickLineup = function (members, counts, rng) {
     members = L.gameMembers(members);
     var players = members.filter(function (m) { return m.type === "player"; });
-    var others = members.filter(function (m) { return m.type !== "player"; });
+    var others = members.filter(function (m) { return m.type !== "player" && !L.isCoach(m); });
     var lineup = leastFirst(players, counts, rng).slice(0, 4).concat(leastFirst(others, counts, rng).slice(0, 1));
-    return L.shuffleArray(lineup, rng);
+    return L.shuffleArray(lineup, rng).concat(members.filter(L.isCoach).slice(0, 1));
   };
-  /** ハーフタイムで 2 人交代。同じ区分（選手↔選手、HC・バルト・クルー↔HC・バルト・クルー。クルーは盤面に 1 人まで）から */
+  /** ハーフタイムで 2 人交代。同じ区分（選手↔選手、バルト・クルー↔バルト・クルー。クルーは盤面に 1 人まで）から。ヘッドコーチは入れかわらない */
   L.pickSubs = function (lineup, members, counts, rng) {
     members = L.gameMembers(members);
-    var idx = L.shuffleArray(lineup.map(function (_, i) { return i; }), rng).slice(0, 2);
+    var idx = L.shuffleArray(lineup.map(function (_, i) { return i; }).filter(function (i) { return !L.isCoach(lineup[i]); }), rng).slice(0, 2);
     var used = {}; lineup.forEach(function (m) { used[m.id] = true; });
     var subs = [];
     idx.forEach(function (i) {
@@ -365,7 +423,7 @@
       var crewElsewhere = lineup.some(function (x, k) { return k !== i && L.isCrew(x); }) ||
         subs.some(function (s) { return L.isCrew(s.in); });
       var pool = members.filter(function (m) {
-        if (used[m.id] || (m.type === "player") !== isPlayer) return false;
+        if (used[m.id] || L.isCoach(m) || (m.type === "player") !== isPlayer) return false;
         return !(crewElsewhere && L.isCrew(m));
       });
       if (!pool.length) return;

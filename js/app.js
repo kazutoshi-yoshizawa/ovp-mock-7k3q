@@ -27,6 +27,7 @@
     current = name;
     var scn = { game: "game", halftime: "half", result: "result", coupon: null }[name];
     if (scn !== null) Sound.scene(scn || "home");   // BGM の場面（小節の頭で切り替わる）
+    if (name === "howto" && byId[L.HC_ID]) { var hf = $("howto-hc-face"); hf.innerHTML = ""; hf.appendChild(G.styleRing(Faces.avatar(byId[L.HC_ID], "62px"), L.HC_SLOT)); }
     if (name === "home") renderHome();
     if (name === "cards") renderCards();
     if (name === "records") renderRecords();
@@ -116,11 +117,11 @@
   /* ---------- 試合の準備（ティップオフ） ---------- */
   function startMatch() {
     if (!S.data.seenHowto) { afterHowto = "play"; show("howto"); return; }
-    var lineup = L.pickLineup(MEMBERS, S.data.appear, rng);
+    var lineup = L.pickLineup(MEMBERS, S.data.appear, rng);   // 5 人＋ヘッドコーチ（最後）
     var forced = DEBUG && (location.search.match(/[?&]lineup=([^&]+)/) || [])[1];
     if (forced) {   // ?debug=1&lineup=p1,p2,p3,p8,c1 のように出場メンバーを指定（確かめ用）
-      var picked = decodeURIComponent(forced).split(",").map(function (id) { return byId[id]; }).filter(Boolean);
-      if (picked.length === 5) lineup = picked;
+      var picked = decodeURIComponent(forced).split(",").map(function (id) { return byId[id]; }).filter(function (m) { return m && !L.isCoach(m); });
+      if (picked.length === 5) lineup = picked.concat(lineup.slice(5));
     }
     var newCards = [];
     lineup.forEach(function (m) {
@@ -164,18 +165,22 @@
     var list = $("tipoff-list");
     list.innerHTML = "";
     match.lineup.forEach(function (m, i) {
+      var hc = L.isCoach(m);
+      if (hc) list.insertAdjacentHTML("beforeend", "<div class='sp-label'>SPECIAL</div>");
       var row = document.createElement("div");
-      row.className = "intro-row";
+      row.className = "intro-row" + (hc ? " sp-row" : "");
       row.style.animationDelay = (i * 0.25) + "s";
       row.appendChild(G.styleRing(Faces.avatar(m, "72px"), i));
       var tx = document.createElement("div");
       tx.className = "intro-text";
       tx.innerHTML = "<div class='kana'>" + esc(kanaOf(m)) + "</div><div class='name'>" + memberLine(m) + "</div><div class='sub'>" + memberSub(m) + "</div>";
+      if (hc) tx.innerHTML = "<div class='sp-role'>ヘッドコーチ</div><div class='name'>" + memberLine(m) + "</div>";
       row.appendChild(tx);
       if (match.newCards.indexOf(m.id) >= 0) {
         var nb = document.createElement("div"); nb.className = "new-badge"; nb.innerHTML = "NEW<br><small>カード獲得</small>";
         row.appendChild(nb);
       }
+      if (hc) row.insertAdjacentHTML("beforeend", "<div class='sp-desc'>どの顔ともつながる特別なコマ。消すほど得点アップ</div>");
       list.appendChild(row);
     });
     if (match.newCards.length) setTimeout(function () { Sound.play("card"); }, 600);
@@ -219,7 +224,8 @@
   /* ---------- ハーフタイム ---------- */
   function startHalftime() {
     var body = $("half-body");
-    var m = match.lineup[Math.floor(rng() * match.lineup.length)];
+    var askable = match.lineup.filter(function (x) { return !L.isCoach(x); });   // ヘッドコーチは出題しない
+    var m = askable[Math.floor(rng() * askable.length)];
     var fq = DEBUG && (location.search.match(/[?&]quiz=([^&]+)/) || [])[1];   // ?debug=1&quiz=c3（確かめ用）
     if (fq && byId[fq]) m = byId[fq];
     var q = L.makeQuiz(m, MEMBERS, rng);
@@ -270,7 +276,7 @@
       match.quizCorrect = true;
       match.quizExp[m.id] = (match.quizExp[m.id] || 0) + 10;
       var before = G.st.score;
-      G.addScore(1000);
+      G.addScore(L.QUIZ_BONUS);   // HC の倍率は掛けない
       fb.insertAdjacentHTML("beforeend", "<div class='fb-line'>ボーナス <span class='bonus'>+<span id='bonus-num'>0</span></span></div>" +
         "<small>" + esc(m.name) + " のカードに経験値 +10</small>");
       Sound.play("correct"); vib([40, 60, 40, 60, 80]);
@@ -423,9 +429,7 @@
     d.titles = titles;
     S.save();
     // MVP＝今日いちばん消した人
-    var mvp = null, mvpN = -1;
-    match.played.forEach(function (m) { var n = res.perMember[m.id] || 0; if (n > mvpN) { mvp = m; mvpN = n; } });
-    if (mvpN <= 0) mvp = null;   // 1 つも消していないときは MVP を出さない
+    var top = L.pickMvp(match.played, res.perMember), mvp = top && top.m, mvpN = top ? top.n : 0;   // ヘッドコーチは除く。1 つも消していないときは出さない
     renderResult(res, { isRecord: isRecord, prevBest: prevBest, prevTl: prevTl, gains: gains, newTitles: newTitles, mvp: mvp, mvpN: mvpN });
     show("result");
     if (!isRecord) domConfetti(30);   // 更新したときは、得点が自己ベストの線を越えた瞬間に（revealScore）
@@ -451,6 +455,7 @@
     if (pb) lines.unshift({ tl: info.prevTl, best: pb, cls: "ref", label: info.isRecord ? "これまでの自己ベスト" + (info.prevTl ? "" : "（目安）") : "自己ベスト" + (info.prevTl ? "" : "（目安）") });
     h += "<div class='res-sec'>得点の進み方</div>" + timelineChart(lines);
     h += "<div class='res-stats'><div><small>最大チェーン</small><b>" + res.maxChain + "</b></div><div><small>最大連鎖</small><b>" + res.maxCascade + "</b></div><div><small>クイズ</small><b>" + (match.quizCorrect ? "正解" : "−") + "</b></div></div>";
+    if (byId[L.HC_ID]) h += "<div class='res-hc'><span id='res-hc-face'></span>HC の作戦　<b>×" + L.hcStep(res.hc).mult.toFixed(1) + "</b>（HC を " + res.hc + " 個）</div>";
     if (m) {
       var hasT = !!(TRIVIA[m.id] && TRIVIA[m.id].length);
       h += "<div class='mvp" + (hasT ? " tappable" : "") + "'" + (hasT ? " data-act='mvp-more' role='button'" : "") + "><div class='mvp-label'>本日の MVP</div><div class='mvp-av' id='mvp-av'></div>" +
@@ -480,6 +485,7 @@
     }
     h += gameCard("次のホームゲーム");
     body.innerHTML = h;
+    if ($("res-hc-face")) $("res-hc-face").appendChild(Faces.avatar(byId[L.HC_ID], "28px"));
     if (m) $("mvp-av").appendChild(Faces.avatar(m, "120px", "#ED6D00"));
     var balto = byId.m1;
     if (info.isRecord && balto) $("nr-balto").appendChild(Faces.avatar(balto, "76px", "#ED6D00"));
@@ -790,7 +796,7 @@
   if (DEBUG) {
     var panel = $("debug-panel");
     panel.hidden = false;
-    panel.innerHTML = "<button data-d='c7'>縦7列</button><button data-d='ball'>ボール</button><button data-d='big'>ダンク</button><button data-d='cas'>3連鎖</button><button data-d='t3'>残り3秒</button><button data-d='fv'>ブースト</button>";
+    panel.innerHTML = "<button data-d='c7'>縦7列</button><button data-d='ball'>ボール</button><button data-d='big'>ダンク</button><button data-d='cas'>3連鎖</button><button data-d='t3'>残り3秒</button><button data-d='fv'>ブースト</button><button data-d='hc'>HC</button>";
     panel.addEventListener("click", function (e) {
       var d = e.target.getAttribute("data-d");
       if (d === "c7") G.debug.column(7);
@@ -798,6 +804,7 @@
       if (d === "big") G.debug.ball(true);
       if (d === "t3") G.debug.time(3000);
       if (d === "fv") G.debug.fever();
+      if (d === "hc") G.debug.hc();
       if (d === "cas") G.debug.cascade();
     });
   }

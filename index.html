@@ -70,6 +70,10 @@
         <div class="howto-pic pic-ball"><i class="ball-ico">🏀</i></div>
         <div class="howto-text"><b>③ 長くつなぐほど高得点</b>7個以上でボールが出現。タップすると周りをまとめて消せます。10個以上ならダンク！</div>
       </div>
+      <div class="howto-step howto-hc">
+        <div class="howto-pic pic-hc"><span id="howto-hc-face"></span><i class="hc-tag">HC</i></div>
+        <div class="howto-text"><b>④ ヘッドコーチは特別</b>金色の枠のコマは、どの顔ともつながります。4・8・12個消すと、その後の得点が ×1.2・×1.5・×2 に。</div>
+      </div>
       <p class="howto-note">試合は前半30秒＋後半30秒。ハーフタイムにはクイズがあります。</p>
     </div>
     <footer class="foot"><button class="btn btn-main btn-lg" data-act="howto-next">OK</button></footer>
@@ -89,6 +93,10 @@
       <button class="icon-btn" id="btn-pause" data-act="pause" aria-label="一時停止">⏸</button>
       <div class="hud-half" id="hud-half">前半</div>
       <div class="hud-time" id="hud-time" role="img" aria-label="残り30秒"><canvas id="time-led"></canvas></div>
+      <div class="hc-badge" id="hc-badge" hidden>
+        <div class="hcb-top"><span id="hc-face"></span><b id="hc-mult">×1.0</b></div>
+        <div class="hcb-dots" id="hc-dots"></div>
+      </div>
       <div class="hud-score" id="hud-score"><small><em class="score-new">NEW</em>SCORE</small><b id="score">0</b></div>
     </div>
     <div class="timebar"><div class="timebar-fill" id="timebar"></div></div>

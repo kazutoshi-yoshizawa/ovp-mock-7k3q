@@ -717,6 +717,18 @@
           E.osc("sine", cf, t, 0.004, 0.34, arg === 1 ? 0.2 : 0.1); E.osc("triangle", cf * 2, t, 0.003, 0.09, 0.06);
           break;
         }
+        case "hcpick": E.osc("triangle", midi(88), t, 0.003, 0.13, 0.12); E.osc("sine", midi(95), t + 0.05, 0.003, 0.12, 0.22); break;   // HC のコマを通った
+        case "hccall": { // HC の作戦の段階が上がった（1〜3）：ホイッスル → 歓声
+          var hl = arg || 1;
+          Sound.duck(0.45, 0.8 + hl * 0.5);
+          E.osc("sine", 2300, t, 0.01, 0.2, 0.16); E.osc("sine", 2360, t, 0.01, 0.12, 0.16);
+          E.osc("sine", 2300, t + 0.22, 0.01, 0.2, 0.4); E.osc("sine", 2360, t + 0.22, 0.01, 0.12, 0.4);
+          E.stab(t + 0.5, [74, 78, 81], 1, 0.2, true); E.stab(t + 0.64, [79, 83, 86], 3, 0.22, true);
+          if (hl === 3) { E.horn(t + 0.9, 0.9, 0.15, o); E.stab(t + 0.95, [81, 86, 90], 4, 0.2, true); }
+          E.cheer(t + 0.35, 0.9 + hl * 0.8, 0.13 + hl * 0.01, o);
+          break;
+        }
+        case "timeout": E.osc("sine", 2300, t, 0.01, 0.13, 0.12); E.osc("sine", 2300, t + 0.18, 0.01, 0.13, 0.25); E.osc("triangle", midi(86), t + 0.45, 0.004, 0.12, 0.2); break;   // 追い上げのチャンス
         case "bestcue": // 自己ベストに近づいた合図（1：50%、2：80%、3：95%）
           [67, 71, 74, 79].slice(0, 1 + (arg || 1)).forEach(function (m, i) { E.osc("triangle", midi(m), t + i * 0.07, 0.005, 0.15, 0.18); });
           if (arg === 3) {   // 心拍のような低い音と、少しずつ高まるざわめき

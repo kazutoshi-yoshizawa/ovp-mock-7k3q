@@ -13,6 +13,8 @@
   --text: #F4F4F5;
   --ink: #111113;        /* 白地の上の文字 */
   --gold: #FFD23F;
+  --hc: #F2B92C;         /* 金色：ヘッドコーチ（HC の作戦）専用 */
+  --hc-l: #FFE48A;
   --white: #fff;
   --call-av: 58px;
   --sat: env(safe-area-inset-top, 0px);
@@ -161,12 +163,23 @@ button { font-family: inherit; }
 .burst { position: absolute; font-style: normal; font-size: 40px; left: 28px; top: 26px; animation: burst 2s ease-in-out infinite; }
 @keyframes burst { 0%, 50% { opacity: 0; transform: scale(.4); } 75% { opacity: 1; transform: scale(1.1); } 100% { opacity: 0; transform: scale(1.3); } }
 .ball-ico { position: absolute; font-style: normal; font-size: 54px; left: 20px; top: 18px; animation: floaty 1.6s ease-in-out infinite; }
+.howto-step:nth-child(4) { animation-delay: .36s; }
+.howto-hc { border: 2px solid var(--hc); }
+.howto-hc .howto-text b { color: #FFD65A; }
+.pic-hc { display: flex; align-items: center; justify-content: center; }
+.hc-tag { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); font-style: normal; font-size: 13px; font-weight: 900; color: #FFD65A; background: #17130A; border: 1.5px solid var(--hc); border-radius: 999px; padding: 0 9px; }
 .howto-note { font-size: 15px; color: var(--sub); text-align: center; line-height: 1.6; margin: 4px 0 0; }
 
 /* ---------- ティップオフ ---------- */
 .tipoff-list { display: flex; flex-direction: column; gap: 10px; }
 .intro-row { display: flex; align-items: center; gap: 14px; padding: 10px 12px; border-radius: 18px; background: var(--panel); border-left: 6px solid var(--orange); animation: introIn .45s both; position: relative; }
 @keyframes introIn { from { opacity: 0; transform: translateX(40px) scale(.96); } to { opacity: 1; transform: none; } }
+.sp-label { margin: 4px 0 -8px 4px; font-size: 13px; font-weight: 900; letter-spacing: .16em; color: #FFD65A; }
+.intro-row.sp-row { border: 2px solid var(--hc); background: linear-gradient(100deg, rgba(242,185,44,.2), var(--panel) 60%); box-shadow: 0 0 16px rgba(242,185,44,.25); }
+.sp-role { font-size: 13px; font-weight: 900; color: #FFD65A; }
+.sp-row .intro-text .name { font-size: 18px; }
+.sp-row { flex-wrap: wrap; row-gap: 6px; }
+.sp-desc { flex: 1 0 100%; font-size: 13px; font-weight: 700; color: var(--text); text-align: center; line-height: 1.3; white-space: nowrap; }
 .intro-text { flex: 1; min-width: 0; }
 .intro-text .name, .sub-name, .mvp-name, .cb-name { font-size: 22px; font-weight: 900; line-height: 1.2; word-break: keep-all; overflow-wrap: anywhere; }
 .intro-text .sub, .sub { font-size: 13px; color: var(--sub); margin-top: 2px; }
@@ -197,11 +210,27 @@ button { font-family: inherit; }
 @keyframes timeTickB { 0% { transform: scale(1.14); } 100% { transform: scale(1); } }
 /* ブースト中は時計が止まっている印に、枠がオレンジになる */
 #scr-game.fever .hud-time { border-color: var(--orange); box-shadow: 0 0 10px rgba(237,109,0,.6); }
-.hud-score { flex: 1; text-align: right; line-height: 1; }
+/* HC の作戦の札：小さな顔・いまの倍率・次の段階までの点 4 つ。金色は HC 専用 */
+.hc-badge { flex: none; width: 62px; padding: 3px 4px 4px; border-radius: 9px; border: 1.5px solid #4A4436; background: #15130E; text-align: center; transition: border-color .4s, box-shadow .4s; }
+.hc-badge[hidden] { display: none; }
+.hcb-top { display: flex; align-items: center; justify-content: center; gap: 3px; }
+.hcb-top .avatar { box-shadow: 0 0 0 1.5px var(--hc); }
+.hcb-top b { font-size: 15px; font-weight: 900; color: #A89F88; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.hcb-dots { display: flex; justify-content: center; align-items: center; gap: 4px; height: 9px; margin-top: 3px; font-size: 10px; font-weight: 900; line-height: 9px; color: var(--hc-l); letter-spacing: .1em; }
+.hcb-dots i { width: 6px; height: 6px; border-radius: 50%; background: #3A3528; }
+.hcb-dots i.on { background: var(--hc); }
+.hc-badge.active { border-color: var(--hc); background: linear-gradient(160deg, #3A2C08, #17120A); box-shadow: 0 0 10px rgba(242,185,44,.4); }
+.hc-badge.active .hcb-top b { color: #FFD65A; }
+.hc-badge.bump { animation: hcBump .4s ease-out; }
+@keyframes hcBump { 40% { transform: scale(1.16); } }
+.ring-gold { border: 0; box-shadow: 0 0 0 4px var(--hc), 0 0 0 5px #6E4B05, 0 0 14px 4px rgba(242,185,44,.45); }
+.hud-score { flex: 1; min-width: 0; text-align: right; line-height: 1; }
 .hud-score small { display: block; font-size: 11px; color: var(--sub); font-weight: 800; letter-spacing: .1em; }
 .hud-score b { color: var(--orange-l); font-size: 28px; font-weight: 900; font-variant-numeric: tabular-nums; }
 .hud-score b { display: inline-block; transform-origin: 100% 60%; transition: transform .4s ease-out; }
 .hud-score.close b { transform: scale(1.14); }
+.hud-score.wide b { font-size: 24px; }
+.hud-score.wide.close b { transform: scale(1.04); }
 .score-new { display: none; font-style: normal; font-size: 10px; color: var(--ink); background: #FFE2B8; border-radius: 5px; padding: 1px 5px; margin-right: 6px; letter-spacing: 0; }
 .hud-score.new .score-new { display: inline-block; }
 /* タイムゲージは非表示（2026-12-22：残り秒数とカウントダウンがあるので外した。戻すときは display を消す） */
@@ -244,6 +273,7 @@ button { font-family: inherit; }
 .race-cue { position: absolute; left: 50%; top: 1px; transform: translateX(-50%); visibility: hidden; height: 20px; line-height: 20px; padding: 0 16px; border-radius: 999px; background: var(--orange); color: #fff; font-size: 14px; font-weight: 900; white-space: nowrap; pointer-events: none; box-shadow: 0 0 0 2px var(--bg); }
 .race-cue.show { visibility: visible; animation: cueIn 1.5s ease-out both; }
 .race-cue.strong { background: #fff; color: #B34F00; }
+.race-cue.hc { background: linear-gradient(180deg, #FFE48A, var(--hc)); color: #2A1D00; }
 .race-cue.gold { background: #FFE2B8; color: var(--ink); }
 @keyframes cueIn { 0% { opacity: 0; transform: translateX(-50%) translateY(6px) scale(.8); } 14% { opacity: 1; transform: translateX(-50%) scale(1.08); } 24%, 82% { opacity: 1; transform: translateX(-50%); } 100% { opacity: 0; transform: translateX(-50%); } }
 
@@ -274,6 +304,8 @@ button { font-family: inherit; }
 .call-name { font-size: 23px; font-weight: 900; line-height: 1.12; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: keep-all; overflow-wrap: anywhere; }
 .call-name.long { font-size: 18px; }
 .call-role { font-size: 12px; color: var(--orange-l); font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.call-hc { font-size: 13px; font-weight: 900; color: #FFD65A; white-space: nowrap; }
+.plus-hc { color: #FFD65A; font-size: .8em; white-space: nowrap; }
 .call-kana { font-size: 13px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .call-count { flex: none; font-size: 32px; font-weight: 900; color: var(--orange-l); text-shadow: 0 2px 0 var(--bg); }
 .call-count small { font-size: 15px; margin-left: 1px; }
@@ -299,18 +331,21 @@ button { font-family: inherit; }
 .bt-end, .bt-start { font-size: 40px; top: 45%; }
 /* ハーフタイム・タイムアップ：盤面を横切る黒い帯の上に大きく */
 .bt-end { width: 100%; padding: 18px 0 16px; background: rgba(11,11,12,.88); border-top: 3px solid var(--orange); border-bottom: 3px solid var(--orange); }
+.bt-hc { top: 38%; color: #FFE48A; -webkit-text-stroke: 3px #3A2800; }
 .bt-record { top: 34%; color: #fff; -webkit-text-stroke: 3px var(--orange); text-shadow: 0 5px 0 #000, 0 0 26px rgba(255,154,60,1), 0 0 54px rgba(237,109,0,.8); animation: bigSlam 1.9s ease-out forwards; }
 .bt-record .bt-sub { font-size: 17px; padding: 4px 14px; border-radius: 999px; background: rgba(11,11,12,.88); text-shadow: none; }
 /* 残り 5 秒からの数字：盤面の中央に、コマが透ける濃さで */
-.countdown { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; opacity: .84; transition: opacity .25s; }
+.countdown { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; opacity: var(--cd-alpha, .55); transition: opacity .25s; }   /* 濃さは js/game.js 先頭の COUNTDOWN */
 .countdown[hidden] { display: none; }
-.countdown.wait { opacity: .2; }
+.countdown.wait { opacity: calc(var(--cd-alpha, .55) * .24); }
 .countdown canvas { animation: cdIn .32s ease-out; }
 @keyframes cdIn { 0% { transform: scale(1.35); opacity: .7; } 100% { transform: scale(1); opacity: 1; } }
 /* 数字が出ているあいだ、掛け声は上に小さく・カットインは下へ */
 .big-text { transition: top .2s, scale .2s, translate .2s; }
 .fx-layer.cd-on .big-text:not(.bt-end) { top: 8%; scale: .72; translate: -14% -14%; }   /* scale は transform のずらしも縮めるので、その分を translate で戻す */
 .fx-layer.cd-on .cutin { top: auto; bottom: 0; }
+.fx-layer.cd-on .cutin-hc { padding: 6px 14px; zoom: .8; }
+.fx-layer.cd-on .cutin-hc .hc-x { font-size: 24px; }   /* 右下のコンボの札に重ねない */
 @keyframes bigIn {
   0% { opacity: 0; transform: translate(-50%, -50%) scale(.4); }
   18% { opacity: 1; transform: translate(-50%, -50%) scale(1.12); }
@@ -369,6 +404,9 @@ button { font-family: inherit; }
 .res-stats > div { background: var(--panel); border-radius: 14px; padding: 8px 4px; }
 .res-stats small { display: block; font-size: 12px; color: var(--sub); }
 .res-stats b { font-size: 24px; }
+.res-hc { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 7px 10px; border-radius: 12px; border: 1.5px solid var(--hc); background: linear-gradient(160deg, #2E2408, #17120A); font-size: 14px; font-weight: 800; }
+.res-hc b { font-size: 20px; color: #FFD65A; }
+.res-hc .avatar { margin-right: 6px; box-shadow: 0 0 0 1.5px var(--hc); }
 .mvp { background: radial-gradient(circle at 50% 30%, rgba(237,109,0,.22), var(--panel) 70%); border: 3px solid var(--orange); border-radius: 22px; padding: 14px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .mvp-label { font-size: 18px; font-weight: 900; color: var(--orange-l); letter-spacing: .1em; }
 .mvp-av { animation: badgeIn .6s .5s both; }
@@ -508,6 +546,12 @@ button { font-family: inherit; }
   .title-logo { width: 130px; }
 }
 @media (max-width: 370px) {
+  .hud { gap: 5px; padding-left: 7px; padding-right: 8px; }
+  .hud .icon-btn { width: 42px; min-width: 0; }
+  .hud-half { padding: 4px 6px; font-size: 13px; }
+  .sp-row .intro-text .name { font-size: 16px; }
+  .sp-desc { font-size: 12px; }
+  .howto-hc .howto-text b { font-size: 17px; }
   .call-name { font-size: 19px; }
   .intro-text .name { font-size: 19px; }
 }
@@ -581,6 +625,20 @@ body.reduce .confetti { display: none; }
 .cutin-2 { top: 52%; padding: 12px 18px; }
 .cutin-2 .cutin-name { font-size: 28px; }
 .cutin-2 .cutin-n { font-size: 38px; }
+/* HC の作戦：金の枠の大きなカットイン */
+.cutin-hc { top: 27%; gap: 16px; padding: 14px 16px; border-color: var(--hc); border-top-width: 4px; border-bottom-width: 4px; box-shadow: 0 0 26px rgba(242,185,44,.45);
+  background: linear-gradient(90deg, rgba(30,22,4,.55), rgba(24,18,6,.93) 20%, rgba(40,30,8,.93) 80%, rgba(30,22,4,.55)); animation-name: hcIn; }
+.cutin-hc .cutin-text small { display: block; font-size: 13px; font-weight: 900; color: var(--hc-l); }
+.hc-call { font-size: 25px; font-weight: 900; line-height: 1.1; color: #FFD65A; text-shadow: 0 3px 0 #000; white-space: nowrap; letter-spacing: -.01em; }
+.hc-x { font-size: 32px; font-weight: 900; line-height: 1.15; color: #fff; text-shadow: 0 3px 0 #000; }
+.cutin-hc.lv3 .hc-x { font-size: 38px; color: #FFF0B3; }
+.cutin-hc.lv3 { box-shadow: 0 0 44px 6px rgba(242,185,44,.6); }
+@keyframes hcIn {
+  0% { transform: translateX(-105%); opacity: 0; }
+  10% { transform: translateX(2%); opacity: 1; }
+  16%, 86% { transform: none; opacity: 1; }
+  100% { transform: translateX(40%); opacity: 0; }
+}
 @keyframes cutinMove {
   0% { transform: translateX(-105%) skewX(-8deg); opacity: 0; }
   16% { transform: translateX(0) skewX(0); opacity: 1; }
