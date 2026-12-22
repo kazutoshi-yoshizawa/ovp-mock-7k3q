@@ -89,14 +89,25 @@
       <button class="icon-btn" id="btn-pause" data-act="pause" aria-label="一時停止">⏸</button>
       <div class="hud-half" id="hud-half">前半</div>
       <div class="hud-time" id="hud-time"><span id="time-num">30</span><small>秒</small></div>
-      <div class="hud-score"><small>SCORE</small><b id="score">0</b></div>
+      <div class="hud-score" id="hud-score"><small><em class="score-new">NEW</em>SCORE</small><b id="score">0</b></div>
     </div>
     <div class="timebar"><div class="timebar-fill" id="timebar"></div></div>
+    <div class="race none" id="race">
+      <div class="race-text"><span id="race-left"></span><span id="race-right"></span></div>
+      <div class="race-track">
+        <div class="race-bar"><i id="race-fill"></i><i id="race-over"></i></div>
+        <div class="race-pos race-best" id="race-best"><small>BEST</small></div>
+        <div class="race-pos race-pace" id="race-pace"><small>BESTペース</small></div>
+        <div class="race-pos race-tip" id="race-tip"></div>
+      </div>
+      <div class="race-cue" id="race-cue"></div>
+    </div>
     <div class="callband" id="callband"></div>
     <div class="board-area" id="board-area">
       <div class="board-wrap" id="board-wrap">
         <canvas id="board"></canvas>
         <div class="fx-layer" id="fx-layer"></div>
+        <div class="countdown" id="countdown" hidden></div>
       </div>
     </div>
     <div class="game-foot">

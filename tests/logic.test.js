@@ -317,6 +317,54 @@ t("連鎖：2 CHAIN! から。数が増えるほど文字が大きく音が高�
   ok(L.cascadeFx(20).size <= 62);
 });
 
+console.log("自己ベストとの比較・カウントダウン");
+t("進み方はゲーム内の 1 秒ごとに 60 個。ブースト中は進まない", function () {
+  var tl = [], time = L.HALF_MS, score = 0, half, real = 0, i;
+  for (half = 1; half <= 2; half++) {
+    time = L.HALF_MS;
+    if (half === 2) score += 1000;                       // クイズのボーナス → 後半の最初の値に入る
+    while (time > 0) {
+      time = L.stepTime(time, 16, false); real += 16;
+      if (time < 20000 && time >= 19984) {                // 途中でブースト 8 秒：得点は増えるが時計は止まる
+        var len = tl.length, at = time;
+        for (i = 0; i < 500; i++) { time = L.stepTime(time, 16, true); score += 1; L.recordTimeline(tl, L.elapsed(half, time), score); }
+        eq(time, at); eq(tl.length, len);
+      }
+      L.recordTimeline(tl, L.elapsed(half, time), score);
+    }
+    eq(tl.length, half * 30);
+    score += 300;                                         // 時間切れのあとに決まった最後の一手
+    L.closeTimeline(tl, half, score); eq(tl.length, half * 30); eq(tl[half * 30 - 1], score);
+  }
+  eq(tl.length, 60); eq(tl[0], 0); eq(tl[29], 800); eq(tl[30], 1800); eq(tl[59], 2600);
+  ok(L.validTimeline(tl, 2600)); ok(!L.validTimeline(tl, 2500), "自己ベストと合わない"); ok(!L.validTimeline(null, 100)); ok(!L.validTimeline([1, 2], 2));
+});
+t("ペース差：本物の進み方／まっすぐな線の代用／自己ベストなし", function () {
+  var tl = []; for (var i = 1; i <= 60; i++) tl.push(i <= 30 ? i * 100 : 3000 + (i - 30) * 300);   // 3,000 → 12,000
+  eq(L.paceAt(12000, tl, 0), 0); eq(L.paceAt(12000, tl, 10000), 1000); eq(L.paceAt(12000, tl, 10500), 1050); eq(L.paceAt(12000, tl, 60000), 12000);
+  eq(L.compareBest(1800, 12000, tl, 10000).diff, 800); eq(L.compareBest(700, 12000, tl, 10000).diff, -300);
+  eq(L.paceAt(12000, null, 10000), 2000); eq(L.compareBest(1800, 12000, null, 10000).diff, -200);
+  eq(L.paceAt(0, null, 10000), null); eq(L.compareBest(500, 0, null, 10000).mode, "none");
+  var c = L.compareBest(12000, 12000, tl, 60000); eq(c.mode, "chase", "同点は更新ではない"); eq(c.toBest, 0);
+  c = L.compareBest(12010, 12000, tl, 60000); eq(c.mode, "over"); eq(c.over, 10);
+});
+t("ゲージの位置：右端＝自己ベスト。更新後は超えたぶんが伸び続け、右端には着かない", function () {
+  var b = L.raceBar(L.compareBest(3000, 12000, null, 30000), 12000); eq(b.fill, 0.25); eq(b.pace, 0.5); eq(b.best, 1);
+  var prev = 0;
+  [12010, 13000, 20000, 90000].forEach(function (s) { var o = L.raceBar(L.compareBest(s, 12000, null, 30000), 12000); eq(o.best, L.RACE_BEST_POS); ok(o.fill > o.best && o.fill > prev && o.fill < 1); prev = o.fill; });
+});
+t("合図：50・80・95%・更新・+1,000 ごとに各 1 回。飛びこえたら上の合図だけ", function () {
+  function run(scores, best) { var st = { stage: 0, plus: 0 }, out = []; scores.forEach(function (s) { var c = L.nextBestCue(st, s, best); if (c) out.push(c.id + (c.n || "")); }); return out.join(); }
+  eq(run([0, 4990, 5000, 5010, 7990, 8000, 8000, 9490, 9500, 10000, 10010, 10010, 11000, 11990, 12000, 12000], 10000), "half,near,close,record,plus1000,plus2000");
+  eq(run([4000, 9600, 9700], 10000), "close"); eq(run([4000, 11500, 11900, 12100], 10000), "record,plus2000"); eq(run([100, 90000], 0), "");
+  eq(L.nextBestCue({ stage: 0, plus: 0 }, 8200, 10000).toBest, 1800);
+});
+t("カウントダウンの数字：残り 5.0 秒から 5・4・3・2・1、0 で消える。ブースト中は変わらない", function () {
+  [[5001, 0], [5000, 5], [4001, 5], [4000, 4], [3000, 3], [2000, 2], [1000, 1], [1, 1], [0, 0], [30000, 0]].forEach(function (x) { eq(L.countdown(x[0]), x[1], x[0] + "ms"); });
+  var time = 3500; for (var i = 0; i < 500; i++) time = L.stepTime(time, 16, true);
+  eq(L.countdown(time), 4); eq(L.countdown(L.stepTime(time, 600, false)), 3);
+});
+
 console.log("プチ情報（data/trivia.js と data/qa.js）");
 var QA = loadData("qa.js").QA, TRIVIA = loadData("trivia.js").TRIVIA;
 t("プチ情報の回答 a はすべて qa.js の回答と完全一致", function () {

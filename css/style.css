@@ -191,13 +191,62 @@ button { font-family: inherit; }
 .hud-time { flex: none; display: flex; align-items: baseline; gap: 2px; font-weight: 900; color: var(--sub); min-width: 64px; }
 .hud-time span { font-size: 26px; font-variant-numeric: tabular-nums; }
 .hud-time small { font-size: 13px; }
-.hud-time.last { color: var(--orange-l); animation: calmPulse 1s ease-in-out infinite alternate; }
-@keyframes calmPulse { from { transform: scale(1); } to { transform: scale(1.15); } }
+/* 残り 5 秒：盤面の数字と同じ色で、1 秒ごとに少しふくらむ */
+.hud-time.last { color: var(--cd); transform-origin: 30% 60%; }
+.hud-time.last span { font-size: 32px; line-height: 1; }
+.hud-time.cd5, .hud-time.cd3, .hud-time.cd1 { animation: timeTickA .5s ease-out; }
+.hud-time.cd4, .hud-time.cd2 { animation: timeTickB .5s ease-out; }
+@keyframes timeTickA { 0% { transform: scale(1.25); } 100% { transform: scale(1); } }
+@keyframes timeTickB { 0% { transform: scale(1.25); } 100% { transform: scale(1); } }
+.cd5 { --cd: #FFFFFF; } .cd4 { --cd: #FFE3C4; } .cd3 { --cd: #FFC48A; } .cd2 { --cd: #FF9A3C; } .cd1 { --cd: #FF7A0A; }
 .hud-score { flex: 1; text-align: right; line-height: 1; }
 .hud-score small { display: block; font-size: 11px; color: var(--sub); font-weight: 800; letter-spacing: .1em; }
 .hud-score b { color: var(--orange-l); font-size: 28px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.hud-score b { display: inline-block; transform-origin: 100% 60%; transition: transform .4s ease-out; }
+.hud-score.close b { transform: scale(1.14); }
+.score-new { display: none; font-style: normal; font-size: 10px; color: var(--ink); background: #FFE2B8; border-radius: 5px; padding: 1px 5px; margin-right: 6px; letter-spacing: 0; }
+.hud-score.new .score-new { display: inline-block; }
 .timebar { flex: none; height: 6px; margin: 0 12px; background: rgba(255,255,255,.15); border-radius: 3px; overflow: hidden; }
 .timebar-fill { height: 100%; background: linear-gradient(90deg, var(--orange), var(--gold)); transform-origin: left; }
+
+/* 自己ベストとの競走：左端 0・右端＝自己ベスト。グレーの印＝自己ベストのときの今ごろ */
+.race { flex: none; position: relative; height: 44px; padding: 6px 14px 0; }
+.race-text { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 800; line-height: 17px; height: 17px; color: var(--sub); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.race-text b { font-size: 14px; color: var(--text); }
+.race.lead #race-right, .race.lead #race-right b { color: var(--orange-l); }
+.race.behind #race-right b { color: var(--sub); }
+.race-track { position: relative; height: 9px; margin-top: 2px; }
+.race-bar { position: absolute; inset: 0; border-radius: 5px; overflow: hidden; background: rgba(255,255,255,.14); }
+.race-bar i { position: absolute; inset: 0; transform: scaleX(0); transform-origin: 0 50%; will-change: transform; }
+#race-fill { background: linear-gradient(90deg, var(--orange-d), var(--orange)); }
+#race-over { background: linear-gradient(90deg, #FFC98F, #FFF4E2); }
+/* 位置の印：幅いっぱいの箱を横にずらし、その左端に描く */
+.race-pos { position: absolute; inset: 0; pointer-events: none; will-change: transform; }
+.race-pos::before { content: ""; position: absolute; }
+.race-pos small { position: absolute; left: 0; top: 12px; transform: translateX(-50%); font-size: 9px; font-weight: 800; line-height: 1; color: var(--sub); white-space: nowrap; }
+.race-pace::before { left: -1.5px; top: -3px; width: 3px; height: 15px; border-radius: 2px; background: #C9C9D0; box-shadow: 0 0 0 1px var(--bg); }
+.race.pl .race-pace small { transform: translateX(-3px); }
+.race.pr .race-pace small { transform: translateX(calc(-100% + 3px)); }
+.race-tip::before { left: -6px; top: -1.5px; width: 12px; height: 12px; border-radius: 50%; background: var(--orange-l); box-shadow: 0 0 0 2px var(--bg); }
+.race.near .race-tip::before { animation: tipBeat 1.3s ease-in-out infinite; }
+@keyframes tipBeat { 0%, 100% { transform: scale(1); box-shadow: 0 0 0 2px var(--bg), 0 0 4px 2px rgba(255,154,60,.35); } 45% { transform: scale(1.4); box-shadow: 0 0 0 2px var(--bg), 0 0 12px 5px rgba(255,154,60,.6); } }
+.race-best { opacity: 0; }
+.race-best::before { left: -1px; top: -3px; width: 2px; height: 15px; background: #fff; box-shadow: 0 0 0 1px var(--bg); }
+.race-best small { color: #fff; }
+.race.over .race-best { opacity: 1; }
+.race.over .race-pace small { display: none; }
+.race.over .race-tip::before { background: #FFF4E2; box-shadow: 0 0 0 2px var(--bg), 0 0 10px 3px rgba(255,226,184,.55); }
+.race.over #race-left, .race.over #race-left b { color: #FFE2B8; }
+.race.over #race-left b { font-size: 15px; }
+.race.burst .race-bar { animation: raceBurst .38s ease-out; }
+@keyframes raceBurst { 0% { transform: none; } 45% { transform: scale(1.03, 1.9); box-shadow: 0 0 22px 6px rgba(255,154,60,.8); } 100% { transform: none; box-shadow: none; } }
+.race.none .race-track { display: none; }
+.race.none .race-text { justify-content: center; font-size: 14px; line-height: 32px; height: 32px; color: var(--orange-l); }
+.race-cue { position: absolute; left: 50%; top: 1px; transform: translateX(-50%); visibility: hidden; height: 20px; line-height: 20px; padding: 0 16px; border-radius: 999px; background: var(--orange); color: #fff; font-size: 14px; font-weight: 900; white-space: nowrap; pointer-events: none; box-shadow: 0 0 0 2px var(--bg); }
+.race-cue.show { visibility: visible; animation: cueIn 1.5s ease-out both; }
+.race-cue.strong { background: #fff; color: #B34F00; }
+.race-cue.gold { background: #FFE2B8; color: var(--ink); }
+@keyframes cueIn { 0% { opacity: 0; transform: translateX(-50%) translateY(6px) scale(.8); } 14% { opacity: 1; transform: translateX(-50%) scale(1.08); } 24%, 82% { opacity: 1; transform: translateX(-50%); } 100% { opacity: 0; transform: translateX(-50%); } }
 
 .callband {
   flex: none; height: 80px; margin: 8px 10px 4px; padding: 8px 12px; border-radius: 18px;
@@ -249,6 +298,20 @@ button { font-family: inherit; }
 .bt-chain { color: #fff; top: 58%; font-size: 30px; text-shadow: 0 4px 0 #000, 0 0 18px rgba(237,109,0,.9); }
 .bt-fever { color: #fff; font-size: 36px; text-shadow: 0 4px 0 #8a3200, 0 0 20px rgba(255,210,63,.9); }
 .bt-end, .bt-start { font-size: 40px; top: 45%; }
+/* ハーフタイム・タイムアップ：盤面を横切る黒い帯の上に大きく */
+.bt-end { width: 100%; padding: 18px 0 16px; background: rgba(11,11,12,.88); border-top: 3px solid var(--orange); border-bottom: 3px solid var(--orange); }
+.bt-record { top: 34%; color: #fff; -webkit-text-stroke: 3px var(--orange); text-shadow: 0 5px 0 #000, 0 0 26px rgba(255,154,60,1), 0 0 54px rgba(237,109,0,.8); animation: bigSlam 1.9s ease-out forwards; }
+.bt-record .bt-sub { font-size: 17px; padding: 4px 14px; border-radius: 999px; background: rgba(11,11,12,.88); text-shadow: none; }
+/* 残り 5 秒からの数字：盤面の中央に、コマが透ける濃さで */
+.countdown { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; opacity: .62; transition: opacity .25s; }
+.countdown[hidden] { display: none; }
+.countdown.wait { opacity: .2; }
+.countdown span { font-size: calc(var(--cell, 60px) * 3.6); line-height: 1; font-weight: 900; color: var(--cd); font-variant-numeric: tabular-nums; -webkit-text-stroke: 8px rgba(11,11,12,.85); paint-order: stroke fill; animation: cdIn .32s ease-out; }
+@keyframes cdIn { 0% { transform: scale(1.35); opacity: .7; } 100% { transform: scale(1); opacity: 1; } }
+/* 数字が出ているあいだ、掛け声は上に小さく・カットインは下へ */
+.big-text { transition: top .2s, scale .2s, translate .2s; }
+.fx-layer.cd-on .big-text:not(.bt-end) { top: 8%; scale: .72; translate: -14% -14%; }   /* scale は transform のずらしも縮めるので、その分を translate で戻す */
+.fx-layer.cd-on .cutin { top: auto; bottom: 0; }
 @keyframes bigIn {
   0% { opacity: 0; transform: translate(-50%, -50%) scale(.4); }
   18% { opacity: 1; transform: translate(-50%, -50%) scale(1.12); }
@@ -532,6 +595,41 @@ body.reduce .confetti { display: none; }
 .half-score b { font-size: 22px; font-weight: 900; color: var(--text); font-variant-numeric: tabular-nums; }
 .half-score.hit { border-color: var(--orange); box-shadow: 0 0 18px rgba(237,109,0,.55); animation: hitPop .45s ease-out; }
 @keyframes hitPop { 40% { transform: scale(1.12); } }
+
+/* 自己ベストのときの前半との比較 */
+.half-vs { align-self: center; text-align: center; font-size: 14px; font-weight: 800; color: var(--sub); line-height: 1.45; margin-top: -4px; }
+.half-vs b { font-size: 18px; color: var(--text); }
+.hv-row { display: flex; align-items: baseline; justify-content: center; gap: 12px; }
+.hv-row em { font-style: normal; font-size: 22px; font-weight: 900; color: var(--sub); }
+.hv-ref { font-size: 12px; }
+.half-vs.lead, .half-vs.lead em, .half-vs.lead b, .half-vs.lead .hv-word { color: var(--orange-l); }
+.half-vs.lead .hv-ref { color: var(--sub); }
+
+/* 結果：自己ベストまでのバーと、進み方の折れ線 */
+.res-score.over b { color: #FFE2B8; }
+.res-race { flex: none; position: relative; height: 40px; margin: 0 6px; }
+.rr-bar { position: absolute; left: 0; right: 0; top: 4px; height: 14px; border-radius: 7px; overflow: hidden; background: rgba(255,255,255,.14); }
+.rr-bar i { position: absolute; top: 0; bottom: 0; left: 0; width: 100%; transform: scaleX(0); transform-origin: 0 50%; }
+#rr-fill { background: linear-gradient(90deg, var(--orange-d), var(--orange)); }
+#rr-over { background: #FFE2B8; }
+.rr-best { position: absolute; top: 0; width: 2px; height: 22px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px var(--bg); }
+.rr-label { position: absolute; top: 25px; transform: translateX(-50%); font-size: 12px; font-weight: 800; color: var(--sub); white-space: nowrap; }
+.rr-label.r { transform: translateX(-100%); } .rr-label.l { transform: none; }
+.res-best b { font-size: 24px; color: var(--text); }
+.res-best.up { font-weight: 800; color: var(--text); } .res-best.up b { color: var(--orange-l); }
+.res-best { transition: opacity .3s; }
+.wait.res-best, .wait.new-record { opacity: 0; animation: none; }
+.tl-chart { background: var(--panel); border-radius: 14px; padding: 10px 8px 4px; }
+.tl-chart svg { display: block; width: 100%; height: auto; }
+.tl-legend { display: flex; justify-content: center; gap: 16px; font-size: 12px; font-weight: 800; color: var(--sub); }
+.tl-legend span::before { content: ""; display: inline-block; width: 16px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; background: #8E8E96; }
+.tl-legend .cur::before { background: var(--orange); }
+.tl-axis { stroke: var(--line); stroke-width: 1; }
+.tl-half { stroke: #55555c; stroke-width: 1; stroke-dasharray: 3 3; }
+.tl-chart text { fill: var(--sub-2); font-size: 10px; font-weight: 700; text-anchor: middle; }
+.tl-line { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.tl-line.cur { stroke: var(--orange); } .tl-line.ref { stroke: #9A9AA2; stroke-width: 2; } .tl-line.guess { stroke-dasharray: 5 5; }
+.tl-dot.cur { fill: var(--orange-l); } .tl-dot.ref { fill: #9A9AA2; }
 
 /* クイズの答え合わせ */
 .quiz-burst { position: absolute; left: 50%; top: 30%; z-index: 46; pointer-events: none; font-weight: 900; white-space: nowrap;

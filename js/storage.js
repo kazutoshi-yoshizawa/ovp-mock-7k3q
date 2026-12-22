@@ -12,6 +12,7 @@
       settings: { sound: true, soundSet: false, vibrate: true, reduceMotion: reduce },
       seenHowto: false,
       stats: { plays: 0, best: 0, maxChain: 0, maxCascade: 0, fevers: 0, quizCorrect: 0 },
+      bestTimeline: null,   // 自己ベストの試合の進み方（ゲーム内の 1 秒ごとの得点 60 個）。古い保存データには無い
       top: [],          // [{score, date}] 上位 10 回
       cards: {},        // id -> { met: true, exp: 0 }
       appear: {},       // id -> 出た回数

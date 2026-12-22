@@ -509,6 +509,86 @@
     };
   };
 
+  /* ---------- 時計と、自己ベストとの比較 ----------
+   * 「ゲーム内の時間」は前半 30 秒＋後半 30 秒。ブースト中は止まる。
+   * 進み方（timeline）は、1 秒進むごとの得点 60 個。[0]＝1 秒後、[29]＝前半終了、[59]＝試合終了の得点。
+   */
+  L.HALF_MS = 30000;
+  L.TIMELINE_LEN = 60;
+  /** 残り時間を進める。stopped（ブースト中）なら進まない */
+  L.stepTime = function (time, dt, stopped) { return stopped ? time : Math.max(0, time - dt); };
+  /** 試合の始まりからのゲーム内の時間（ms） */
+  L.elapsed = function (half, time) { return (half - 1) * L.HALF_MS + (L.HALF_MS - time); };
+  /** 進み方に、いまの得点を書き足す（1 秒進んでいなければ何もしない） */
+  L.recordTimeline = function (tl, elapsedMs, score) {
+    var n = Math.min(L.TIMELINE_LEN, Math.floor(elapsedMs / 1000));
+    while (tl.length < n) tl.push(score);
+    return tl;
+  };
+  /** ハーフの終わり：時間切れのあとに決まった最後の一手まで、その秒の値に含める */
+  L.closeTimeline = function (tl, half, score) {
+    L.recordTimeline(tl, half * L.HALF_MS, score);
+    tl[half * L.HALF_MS / 1000 - 1] = score;
+    return tl;
+  };
+  L.validTimeline = function (tl, best) {
+    return Array.isArray(tl) && tl.length === L.TIMELINE_LEN && tl[tl.length - 1] === best &&
+      tl.every(function (v) { return typeof v === "number" && isFinite(v) && v >= 0; });
+  };
+  /** 自己ベストのときの、同じ時点の得点。進み方が無ければまっすぐな線で代用。自己ベストが無ければ null */
+  L.paceAt = function (best, tl, elapsedMs) {
+    if (!(best > 0)) return null;
+    var s = Math.max(0, Math.min(L.TIMELINE_LEN, elapsedMs / 1000));
+    if (!L.validTimeline(tl, best)) return best * s / L.TIMELINE_LEN;
+    var i = Math.floor(s), a = i ? tl[i - 1] : 0, b = i < L.TIMELINE_LEN ? tl[i] : a;
+    return a + (b - a) * (s - i);
+  };
+  /**
+   * 自己ベストとの比較。mode：none（自己ベストなし）／chase（まだ届いていない）／over（更新中）
+   * toBest：あと何点（更新中は 0）、over：何点超えたか、pace：同じ時点の得点、diff：ペースとの差
+   */
+  L.compareBest = function (score, best, tl, elapsedMs) {
+    if (!(best > 0)) return { mode: "none", toBest: 0, over: 0, pace: null, diff: 0, ratio: 0 };
+    var pace = L.paceAt(best, tl, elapsedMs);
+    return {
+      mode: score > best ? "over" : "chase", toBest: Math.max(0, best - score), over: Math.max(0, score - best),
+      pace: pace, diff: Math.round((score - pace) / 10) * 10, ratio: score / best
+    };
+  };
+  /** ゲージの位置（0〜1）。更新したあとは自己ベストの印が 0.62 に下がり、超えたぶんがその先へ伸びる（右端には着かない） */
+  L.RACE_BEST_POS = 0.62;
+  L.raceBar = function (cmp, best) {
+    if (cmp.mode === "none") return { fill: 0, best: 1, pace: 0 };
+    if (cmp.mode === "chase") return { fill: cmp.ratio, best: 1, pace: cmp.pace / best };
+    var b = L.RACE_BEST_POS, k = Math.max(1000, best * 0.15);
+    return { fill: b + (1 - b) * cmp.over / (cmp.over + k), best: b, pace: cmp.pace / best * b };
+  };
+  /**
+   * 近づいた合図。1 試合に各 1 回：half（50%）／near（80%）／close（95%）／record（更新）、そのあと 1,000 点ごとに plus。
+   * 一度に何段か進んだときは、いちばん上の合図だけを出す。state は { stage, plus }（最初は { stage: 0, plus: 0 }）を書きかえる。
+   */
+  L.BEST_CUES = [{ id: "half", at: 0.5 }, { id: "near", at: 0.8 }, { id: "close", at: 0.95 }];
+  L.nextBestCue = function (state, score, best) {
+    if (!(best > 0)) return null;
+    var plus = score > best ? Math.floor((score - best) / 1000) : 0;
+    if (score > best && state.stage < 4) { state.stage = 4; state.plus = plus; return { id: "record", over: score - best }; }
+    if (state.stage >= 4) {
+      if (plus <= state.plus) return null;
+      state.plus = plus; return { id: "plus", n: plus * 1000 };
+    }
+    var to = 0;
+    L.BEST_CUES.forEach(function (c, i) { if (score >= best * c.at) to = i + 1; });
+    if (to <= state.stage) return null;
+    state.stage = to;
+    return { id: L.BEST_CUES[to - 1].id, toBest: best - score };
+  };
+  /** 残り 5 秒からの数字（5〜1）。出さないときは 0 */
+  L.COUNT_FROM = 5;
+  L.countdown = function (time) {
+    var n = Math.ceil(time / 1000);
+    return n >= 1 && n <= L.COUNT_FROM ? n : 0;
+  };
+
   L.TITLES = [
     { id: "first", name: "デビュー", desc: "初めての試合をプレイ" },
     { id: "chain10", name: "10チェーン", desc: "一度に10個つなぐ" },

@@ -712,6 +712,28 @@
         case "rim": // リングにはじかれる
           E.osc("triangle", 523, t, 0.002, 0.18, 0.45); E.osc("triangle", 1231, t, 0.002, 0.1, 0.35); E.osc("sine", 2050, t, 0.002, 0.05, 0.25);
           break;
+        case "countdown": { // 残り 5 秒からの「ピッ」（1 だけ少し高く）
+          var cf = arg === 1 ? 1397 : 1047;
+          E.osc("sine", cf, t, 0.004, 0.34, arg === 1 ? 0.2 : 0.1); E.osc("triangle", cf * 2, t, 0.003, 0.09, 0.06);
+          break;
+        }
+        case "bestcue": // 自己ベストに近づいた合図（1：50%、2：80%、3：95%）
+          [67, 71, 74, 79].slice(0, 1 + (arg || 1)).forEach(function (m, i) { E.osc("triangle", midi(m), t + i * 0.07, 0.005, 0.15, 0.18); });
+          if (arg === 3) {   // 心拍のような低い音と、少しずつ高まるざわめき
+            for (var hb = 0; hb < 4; hb++) {
+              E.osc("sine", 78, t + 0.35 + hb * 0.86, 0.01, 0.26, 0.16, o, 52);
+              E.osc("sine", 70, t + 0.6 + hb * 0.86, 0.01, 0.18, 0.16, o, 48);
+            }
+            E.cheer(t + 0.3, 3, 0.05, o);
+          }
+          break;
+        case "bestplus": E.osc("triangle", midi(83), t, 0.004, 0.14, 0.1); E.osc("triangle", midi(88), t + 0.08, 0.004, 0.14, 0.2); break;
+        case "newrecord": // 試合中に自己ベストを超えた瞬間
+          Sound.duck(0.4, 1.6);
+          [67, 72, 76, 79, 84, 88].forEach(function (m, i) { E.osc("triangle", midi(m), t + i * 0.06, 0.005, 0.2, 0.32); });
+          E.horn(t + 0.1, 0.4, 0.16, o); E.horn(t + 0.56, 0.9, 0.16, o);
+          E.cheer(t + 0.05, 2.6, 0.17, o);
+          break;
         case "count": E.osc("sine", midi(84 + (arg || 0) % 5), t, 0.002, 0.06, 0.04); break;
         case "coin": E.osc("square", midi(88), t, 0.003, 0.08, 0.08); E.osc("square", midi(95), t + 0.07, 0.003, 0.08, 0.2); break;
         case "flip": E.bandNoise(t, 0.01, 0.12, 0.15, 3000, 0.7, null, 1200); break;

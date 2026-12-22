@@ -181,6 +181,41 @@
     if (match.newCards.length) setTimeout(function () { Sound.play("card"); }, 600);
   }
 
+  /* ---------- 自己ベストとの比較（ハーフタイム・結果・記録） ---------- */
+  function num(n) { return Math.round(n).toLocaleString(); }
+  function signed(n) { return (n > 0 ? "+" : n < 0 ? "−" : "±") + num(Math.abs(n)); }
+  /** ハーフタイムの 1 行 */
+  function halfVsHtml() {
+    var best = G.best.score, tl = G.best.timeline, now = G.st.score;
+    if (!best) return "<div class='half-vs'>最初の記録を作ろう</div>";
+    if (L.validTimeline(tl, best)) {
+      var ref = tl[29], d = now - ref;
+      var word = now > best ? "もう自己ベストを更新中！" : d > 0 ? "このまま自己ベスト更新へ！" : d < 0 ? "後半で逆転しよう" : "まったくの互角！";
+      return "<div class='half-vs " + (d > 0 ? "lead" : "") + "'><div class='hv-row'><span>前半 <b>" + num(now) + "</b>点</span><em>" + signed(d) + "</em></div>" +
+        "<div class='hv-ref'>自己ベストのときの前半 " + num(ref) + "点</div><div class='hv-word'>" + word + "</div></div>";
+    }
+    return now > best ? "<div class='half-vs lead'>自己ベストを <b>+" + num(now - best) + "</b> 更新中！</div>"
+      : "<div class='half-vs'>自己ベストまであと <b>" + num(best - now) + "</b>点</div>";
+  }
+  /** 得点の進み方の折れ線。lines：[{ tl, cls, label }]（後のものほど手前）。tl が無く best があれば、まっすぐな目安の線 */
+  function timelineChart(lines) {
+    var W = 320, H = 132, x0 = 8, x1 = 312, y0 = 108, y1 = 14, max = 1;
+    lines.forEach(function (l) { max = Math.max(max, l.tl ? Math.max.apply(null, l.tl) : l.best); });
+    function X(s) { return (x0 + (x1 - x0) * s / 60).toFixed(1); }
+    function Y(v) { return (y0 - (y0 - y1) * v / max).toFixed(1); }
+    var h = "<div class='tl-chart'><div class='tl-legend'>" + lines.slice().reverse().map(function (l) { return "<span class='" + l.cls + "'>" + l.label + "</span>"; }).join("") + "</div>" +
+      "<svg viewBox='0 0 " + W + " " + H + "' role='img' aria-label='得点の進み方'>" +
+      "<line class='tl-axis' x1='" + x0 + "' y1='" + y0 + "' x2='" + x1 + "' y2='" + y0 + "'/>" +
+      "<line class='tl-half' x1='" + X(30) + "' y1='" + y1 + "' x2='" + X(30) + "' y2='" + y0 + "'/>" +
+      "<text x='" + X(15) + "' y='125'>前半</text><text x='" + X(30) + "' y='125' class='tl-ht'>ハーフタイム</text><text x='" + X(45) + "' y='125'>後半</text>";
+    lines.forEach(function (l) {
+      var pts = [X(0) + "," + Y(0)], end = l.tl ? l.tl[59] : l.best;
+      if (l.tl) l.tl.forEach(function (v, i) { pts.push(X(i + 1) + "," + Y(v)); }); else pts.push(X(60) + "," + Y(end));
+      h += "<polyline class='tl-line " + l.cls + (l.tl ? "" : " guess") + "' points='" + pts.join(" ") + "'/><circle class='tl-dot " + l.cls + "' cx='" + X(60) + "' cy='" + Y(end) + "' r='3.5'/>";
+    });
+    return h + "</svg></div>";
+  }
+
   /* ---------- ハーフタイム ---------- */
   function startHalftime() {
     var body = $("half-body");
@@ -189,7 +224,7 @@
     if (fq && byId[fq]) m = byId[fq];
     var q = L.makeQuiz(m, MEMBERS, rng);
     match.quiz = q;
-    body.innerHTML = "<div class='half-score'><small>SCORE</small><b id='half-score-num'>" + G.st.score.toLocaleString() + "</b></div>";
+    body.innerHTML = "<div class='half-score'><small>SCORE</small><b id='half-score-num'>" + G.st.score.toLocaleString() + "</b></div>" + halfVsHtml();
     var box = document.createElement("div"); box.className = "quiz";
     box.innerHTML = "<div class='quiz-label'>ハーフタイムクイズ</div><div class='quiz-q'>" + q.question + "</div>";
     var pic = document.createElement("div"); pic.className = "quiz-pic";
@@ -360,6 +395,8 @@
     G.stop();
     var d = S.data, st = d.stats;
     var prevBest = st.best || 0, isRecord = res.score > prevBest;
+    var prevTl = L.validTimeline(d.bestTimeline, prevBest) ? d.bestTimeline : null;
+    if (isRecord) d.bestTimeline = res.timeline;
     st.plays++; st.best = Math.max(prevBest, res.score);
     st.maxChain = Math.max(st.maxChain, res.maxChain);
     st.maxCascade = Math.max(st.maxCascade, res.maxCascade);
@@ -389,20 +426,30 @@
     var mvp = null, mvpN = -1;
     match.played.forEach(function (m) { var n = res.perMember[m.id] || 0; if (n > mvpN) { mvp = m; mvpN = n; } });
     if (mvpN <= 0) mvp = null;   // 1 つも消していないときは MVP を出さない
-    renderResult(res, { isRecord: isRecord, gains: gains, newTitles: newTitles, mvp: mvp, mvpN: mvpN });
+    renderResult(res, { isRecord: isRecord, prevBest: prevBest, prevTl: prevTl, gains: gains, newTitles: newTitles, mvp: mvp, mvpN: mvpN });
     show("result");
-    if (isRecord) { Sound.play("record"); domConfetti(80); } else domConfetti(30);
+    if (!isRecord) domConfetti(30);   // 更新したときは、得点が自己ベストの線を越えた瞬間に（revealScore）
   }
 
   function renderResult(res, info) {
     var body = $("result-body"), m = info.mvp;
     var h = "<div class='res-head'>試合終了</div>";
-    h += "<div class='res-score'><small>スコア</small><b id='res-score-num'>0</b></div>";
-    if (info.isRecord) {
-      h += "<div class='new-record'><div class='nr-balto' id='nr-balto'></div><div class='nr-text'>NEW RECORD!<small>自己ベスト更新</small></div></div>";
-    } else {
-      h += "<div class='res-best'>自己ベスト " + S.data.stats.best.toLocaleString() + " 点</div>";
+    h += "<div class='res-score' id='res-score'><small>スコア</small><b id='res-score-num'>0</b></div>";
+    var pb = info.prevBest, top = Math.max(res.score, pb, 1), first = info.isRecord && !pb;
+    if (pb) {   // どこまで届いたかのバー。縦線＝自己ベスト
+      var mark = pb / top * 100;
+      h += "<div class='res-race'><div class='rr-bar'><i id='rr-fill'></i><i id='rr-over' style='left:" + mark + "%'></i></div>" +
+        "<div class='rr-best' style='left:" + mark + "%'></div><div class='rr-label" + (mark < 25 ? " l" : mark > 75 ? " r" : "") + "' style='left:" + mark + "%'>自己ベスト " + num(pb) + "</div></div>";
     }
+    if (info.isRecord) {
+      h += "<div class='new-record wait' id='new-record'><div class='nr-balto' id='nr-balto'></div><div class='nr-text'>" + (first ? "初記録！<small>この記録が、次の目標になります</small>" : "NEW RECORD!<small>自己ベスト更新</small>") + "</div></div>";
+      if (pb) h += "<div class='res-best up wait' id='res-verdict'>自己ベスト " + num(pb) + " → <b>" + num(res.score) + "</b>（+" + num(res.score - pb) + "）</div>";
+    } else if (pb) {
+      h += "<div class='res-best wait' id='res-verdict'>" + (res.score === pb ? "自己ベストに並びました！" : "自己ベストまであと <b>" + num(pb - res.score) + "</b>") + "</div>";
+    }
+    var lines = [{ tl: res.timeline, cls: "cur", label: "今回" }];
+    if (pb) lines.unshift({ tl: info.prevTl, best: pb, cls: "ref", label: info.isRecord ? "これまでの自己ベスト" + (info.prevTl ? "" : "（目安）") : "自己ベスト" + (info.prevTl ? "" : "（目安）") });
+    h += "<div class='res-sec'>得点の進み方</div>" + timelineChart(lines);
     h += "<div class='res-stats'><div><small>最大チェーン</small><b>" + res.maxChain + "</b></div><div><small>最大連鎖</small><b>" + res.maxCascade + "</b></div><div><small>クイズ</small><b>" + (match.quizCorrect ? "正解" : "−") + "</b></div></div>";
     if (m) {
       var hasT = !!(TRIVIA[m.id] && TRIVIA[m.id].length);
@@ -445,17 +492,34 @@
         "<div class='gain-lv'>Lv" + gn.lv + (gn.up ? " <em>UP!</em>" : "") + (gn.isNew ? " <em class='nw'>NEW</em>" : "") + "</div>");
       gl.appendChild(row);
     });
-    countUp($("res-score-num"), res.score);
+    revealScore(res.score, info);
     match.lastScore = res.score;
   }
-  function countUp(el, to) {
-    if (S.data.settings.reduceMotion) { el.textContent = to.toLocaleString(); return; }
-    var t0 = performance.now(), dur = 900;
-    (function step(now) {
-      var k = Math.min(1, (now - t0) / dur), v = Math.round(to * (1 - Math.pow(1 - k, 3)));
-      el.textContent = v.toLocaleString();
-      if (k < 1) requestAnimationFrame(step);
-    })(t0);
+  /** 得点のカウントアップ。バーが自己ベストの線を越えた瞬間に「NEW RECORD!」、届かなければ最後に「あと ○○○」 */
+  function revealScore(to, info) {
+    var el = $("res-score-num"), fill = $("rr-fill"), over = $("rr-over"), rec = $("new-record"), verdict = $("res-verdict");
+    var pb = info.prevBest, top = Math.max(to, pb, 1), crossed = false;
+    function set(v) {
+      el.textContent = num(v);
+      if (fill) { fill.style.transform = "scaleX(" + Math.min(v, pb) / top + ")"; over.style.transform = "scaleX(" + Math.max(0, v - pb) / top + ")"; }
+    }
+    function cross() {
+      crossed = true;
+      rec.classList.remove("wait"); $("res-score").classList.add("over");
+      if (current !== "result") return;
+      Sound.play("record"); vib([40, 40, 80]); domConfetti(80);
+    }
+    function done() { if (rec && !crossed) cross(); if (verdict) verdict.classList.remove("wait"); }
+    if (reduceOn()) { set(to); requestAnimationFrame(done); return; }
+    var t0 = null, dur = 1700;
+    requestAnimationFrame(function step(now) {
+      if (!el.isConnected) return;
+      if (t0 === null) t0 = now + 250;
+      var k = Math.max(0, Math.min(1, (now - t0) / dur)), v = to * (1 - Math.pow(1 - k, 2.4));
+      set(k === 1 ? to : Math.floor(v / 10) * 10);
+      if (rec && pb && !crossed && v > pb) cross();
+      if (k < 1) requestAnimationFrame(step); else done();
+    });
   }
 
   /** 画面全体にふる紙ふぶき（DOM・点滅なし） */
@@ -558,6 +622,7 @@
   function renderRecords() {
     var d = S.data, st = d.stats;
     var h = "<div class='rec-best'><small>自己ベスト</small><b>" + (st.best || 0).toLocaleString() + "</b><small>点</small></div>";
+    if (st.best && L.validTimeline(d.bestTimeline, st.best)) h += timelineChart([{ tl: d.bestTimeline, cls: "cur", label: "自己ベストの進み方" }]);
     h += "<div class='res-stats'><div><small>最大チェーン</small><b>" + st.maxChain + "</b></div><div><small>最大連鎖</small><b>" + st.maxCascade + "</b></div><div><small>プレイ回数</small><b>" + st.plays + "</b></div></div>";
     h += "<div class='res-sec'>ハイスコア TOP10</div><ol class='top-list'>";
     if (!d.top.length) h += "<li class='empty'>まだ記録がありません</li>";
@@ -599,7 +664,7 @@
       Sound.newHalf();   // 試合中の曲を頭から
       show("game");
       requestAnimationFrame(function () {
-        G.start(match.lineup, { reduce: reduceOn() });
+        G.start(match.lineup, { reduce: reduceOn(), best: S.data.stats.best || 0, bestTimeline: S.data.bestTimeline });
         G.startHalf(1);
       });
     },
