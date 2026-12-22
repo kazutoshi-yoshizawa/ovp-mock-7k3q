@@ -11,6 +11,7 @@
   var DEBUG = /[?&]debug=1/.test(location.search);
   var rng = L.rng();
   var current = null, match = null, afterHowto = null;
+  var entered = false;   // 入口の画面（タップしてスタート）を通ったか。起動につき 1 回だけ
   var byId = {}; MEMBERS.forEach(function (m) { byId[m.id] = m; });
   var esc = G.esc;
 
@@ -51,6 +52,11 @@
     var on = !!S.data.settings.sound;
     document.querySelectorAll(".sound-toggle").forEach(function (b) { b.textContent = on ? "🔊 サウンド ON" : "🔇 サウンド OFF"; });
     document.querySelectorAll(".sound-toggle-icon").forEach(function (b) { b.textContent = on ? "🔊" : "🔇"; });
+    $("splash-note").textContent = on ? "音が出ます" : "音は出ません";
+  }
+  /** BGM を鳴らす（入口の画面の間・画面を離れている間・一時停止中は鳴らさない） */
+  function startBgm() {
+    if (entered && S.data.settings.sound && !document.hidden && $("modal-pause").hidden) Sound.startBgm();
   }
   function applySettings() {
     var st = S.data.settings;
@@ -58,7 +64,7 @@
     G.vibrate = !!st.vibrate;
     G.reduce = reduceOn();
     Sound.setEnabled(!!st.sound);
-    if (st.sound) Sound.startBgm(); else Sound.stopBgm();
+    if (st.sound) startBgm(); else Sound.stopBgm();
     soundLabels();
   }
   function renderSettings() {
@@ -340,6 +346,7 @@
     btn.addEventListener("click", function () {
       G.applySubs(match.subs);
       match.lineup = G.lineup.slice();
+      Sound.newHalf();   // 後半も試合中の曲を頭から
       show("game");
       requestAnimationFrame(function () { G.startHalf(2); });
     });
@@ -571,7 +578,7 @@
   }
   function resumeGame() {
     $("modal-pause").hidden = true; G.resume();
-    if (S.data.settings.sound) Sound.startBgm();
+    startBgm();
   }
 
   /* ---------- ボタン ---------- */
@@ -589,7 +596,7 @@
       if (to === "play") startMatch(); else show(to || "home");
     },
     "tipoff-start": function () {
-      Sound.newMatch();   // 試合中の曲を頭から
+      Sound.newHalf();   // 試合中の曲を頭から
       show("game");
       requestAnimationFrame(function () {
         G.start(match.lineup, { reduce: reduceOn() });
@@ -602,8 +609,8 @@
     },
     "pause": function () { pauseGame(); },
     "resume": function () { resumeGame(); },
-    "restart": function () { $("modal-pause").hidden = true; G.stop(); startMatch(); if (S.data.settings.sound) Sound.startBgm(); },
-    "quit": function () { $("modal-pause").hidden = true; G.stop(); show("home"); if (S.data.settings.sound) Sound.startBgm(); },
+    "restart": function () { $("modal-pause").hidden = true; G.stop(); startMatch(); startBgm(); },
+    "quit": function () { $("modal-pause").hidden = true; G.stop(); show("home"); startBgm(); },
     "reset-ask": function () { $("modal-confirm").hidden = false; },
     "reset-do": function () { S.reset(); applySettings(); $("modal-confirm").hidden = true; toast("データを消去しました"); renderSettings(); },
     "modal-close": function () { $("modal-confirm").hidden = true; $("modal-card").hidden = true; },
@@ -652,9 +659,7 @@
     if (document.hidden) {
       if (!(DEBUG && /[?&]noautopause=1/.test(location.search))) pauseGame();
       Sound.stopBgm();
-    } else if (S.data.settings.sound && $("modal-pause").hidden) {
-      Sound.startBgm();
-    }
+    } else startBgm();
   });
 
   /* ---------- 起動 ---------- */
@@ -678,19 +683,44 @@
    * 画面に戻ったあとなどに止まっていれば、次の操作でもう一度動かす（そのため外さずに残す）。
    */
   function wakeAudio(e) {
-    if (!S.data.settings.sound) return;
+    if (!entered || !S.data.settings.sound) return;
     var ua = navigator.userActivation;
     if (ua && !ua.isActive) return;                                     // まだ鳴らせない（呼ぶと警告が出る）
     if (e.target.closest && e.target.closest("[data-act='sound-toggle']")) return;   // OFF にする操作で一瞬鳴らさない
     if (!Sound.enabled) Sound.setEnabled(true); else Sound.unlock();
-    if (!document.hidden && $("modal-pause").hidden) Sound.startBgm();
+    startBgm();
   }
   ["pointerdown", "mousedown", "touchstart", "touchend", "pointerup", "click", "keydown"].forEach(function (t) {
     document.addEventListener(t, wakeAudio, { capture: true, passive: true });
   });
 
   Faces.init(MEMBERS, function () { document.body.classList.add("ready"); });
-  show("title");
+
+  /* ---------- 入口の画面（タップしてスタート） ----------
+   * 最初の操作の前は音を出せないので、タイトルの前に 1 枚はさむ。その間に曲を読んでおき、タップで頭から鳴らす。
+   * はじめから音を出せるブラウザ（ホーム画面のアプリ・再生を許可済みなど）では、見せずにタイトルへ進む。
+   */
+  var splash = $("splash");
+  function enter(skip) {
+    if (entered) return;
+    entered = true;
+    if (S.data.settings.sound && skip !== "silent") { Sound.setEnabled(true); startBgm(); }
+    show("title");
+    splash.classList.add("leave");
+    setTimeout(function () { splash.hidden = true; }, reduceOn() ? 0 : 400);
+  }
+  splash.addEventListener("click", function (e) { if (!e.target.closest("[data-act]")) enter(); });
+  function openSplash() { if (!entered) splash.classList.add("ready"); }
+  if (S.data.settings.sound) Sound.preload();
+  if (DEBUG && /[?&]nosplash=1/.test(location.search)) enter("silent");   // 確かめ用：飛ばす（音は次の操作から）
+  else if (!S.data.settings.sound) openSplash();
+  else Sound.probeAutoplay(300, function (ok) {
+    if (!ok) return openSplash();
+    var t0 = Date.now();                            // 曲が読めるまで少しだけ待つ（間に合わなければ合成で始まる）
+    (function wait() {
+      if (Sound.status().tracks.opening.state !== "loading" || Date.now() - t0 > 1000) enter(); else setTimeout(wait, 30);
+    })();
+  });
 
   if (DEBUG) {
     var panel = $("debug-panel");

@@ -16,16 +16,19 @@
    * 差し替えるときはここだけ直す。url を "" にすると、その曲は使わず（読み込みもしない）合成の BGM になる。
    * ファイルが無い・読めないときも自動で合成になる（ただしブラウザ自身が開発者用コンソールに 404 を 1 行出す）。
    * end：曲の終わりとして使う位置（秒）／xfade：ループのつなぎ目で、終わりと頭を重ねる長さ（秒）
-   *   → end − xfade ごとに頭が鳴る。anthem は 140BPM なので 41.14 秒＝ちょうど 24 小節にして、拍がずれないようにしている。
+   *   → end − xfade ごとに頭が鳴る。anthem は 140BPM で 8 小節ごとに同じ演奏がくり返すので、
+   *     27.429 秒＝ちょうど 16 小節で頭に戻す（17 小節目と 1 小節目が同じ演奏なので、つなぎ目がわからない）。
+   * same：つなぎ目の終わりと頭が同じ演奏のとき true（まっすぐなクロスフェードにして、重なりで音が大きくならないようにする）
    * db：曲の音量。出口のコンプレッサーが全体を持ち上げるので、出口で測って 2 曲をそろえた値（上げすぎると効果音が埋もれる） */
   var TRACKS = {
     opening: { url: "assets/audio/opening.m4a", end: 77.0, xfade: 0.25, db: -3 },
-    anthem: { url: "assets/audio/anthem.m4a", end: 41.74, xfade: 0.6, db: -13 }
+    anthem: { url: "assets/audio/anthem.m4a", end: 16 * 240 / 140 + 0.6, xfade: 0.6, same: true, db: -13 }
   };
   var LOAD_ORDER = ["opening", "anthem"];                       // 先に使う順
   var PLAY_SCENES = { game: true, last10: true, fever: true };  // 試合中（anthem）。ほかの場面は opening
   var SCENE_LEVEL = { half: 0.5 };                              // 場面ごとの曲の音量（クイズの間は下げる）
   var ROUTE_FADE = 0.5;                                         // 場面が変わるときのフェード（秒）
+  var HEAD_FADE = 0.02;                                         // 曲を頭から鳴らすときのフェード（1 拍目を弱めない）
 
   var BPM = 104, STEP = 60 / BPM / 4, BAR = STEP * 16;
   var LOOKAHEAD = 0.15, TICK_MS = 25;
@@ -352,12 +355,12 @@
 
   /* ---------- いま鳴らしている環境 ---------- */
   var ctx = null, master = null, sfxBus = null, bgmBus = null, duckG = null, eng = null, sfx = null;
-  var enabled = false, bgmOn = false, synthOn = false, timer = null, scene = "home";
-  // 曲ごとの状態：state は idle / loading / ready / none（使えない）、pos は止めた位置（秒）、voice は鳴っているもの
+  var enabled = false, wantLoad = false, bgmOn = false, synthOn = false, timer = null, scene = "home";
+  // 曲ごとの状態：state は idle / loading / fetched（読めたが、ほどくのは ctx ができてから）/ ready / none（使えない）、pos は止めた位置（秒）、voice は鳴っているもの
   var tracks = {};
   LOAD_ORDER.forEach(function (k) {
     var c = TRACKS[k];
-    tracks[k] = { url: c.url, end: c.end, xfade: c.xfade, db: c.db, state: "idle", buf: null, bus: null, pos: 0, voice: null };
+    tracks[k] = { url: c.url, end: c.end, xfade: c.xfade, same: !!c.same, db: c.db, state: "idle", raw: null, buf: null, bus: null, pos: 0, voice: null };
   });
   var overBus = null, over = null, overNext = 0, overScene = null;
 
@@ -398,7 +401,10 @@
     if (!ctx) return;
     var want = tracks[PLAY_SCENES[scene] ? "anthem" : "opening"], other = want === tracks.anthem ? tracks.opening : tracks.anthem;
     stopTrack(other, fade);
-    if (bgmOn && want.buf) { stopSynth(fade); startTrack(want, fade); }
+    if (bgmOn && want.buf) {
+      var head = want.pos === 0 && !synthOn;      // 頭から鳴らすときは、すぐ全開で（合成からの切り替えは重ねる）
+      stopSynth(fade); startTrack(want, head ? HEAD_FADE : fade);
+    }
     else { stopTrack(want, fade); if (bgmOn) startSynth(); else stopSynth(fade); }
   }
   function startSynth() {
@@ -425,40 +431,49 @@
   }
 
   /* ---------- 曲 ---------- */
+  /** 操作の前に AudioContext を作るとブラウザが警告を出すので、まだ無いときは OfflineAudioContext でほどく */
   function decode(ab) {
     return new Promise(function (ok, ng) {      // 古い Safari はコールバック版だけ
-      var p = ctx.decodeAudioData(ab, ok, ng);
+      var OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+      var p = (ctx || new OAC(2, 1, 48000)).decodeAudioData(ab, ok, ng);
       if (p && p.then) p.then(ok, ng);
     });
   }
-  /** 裏で 1 曲ずつ読み込む（最初の操作のあと・サウンドが ON のときだけ）。使えないときは黙って合成のまま */
+  /** 裏で 1 曲ずつ読み込む（サウンドが ON のときだけ。入口の画面のうちから始める）。使えないときは黙って合成のまま */
   function loadTracks() {
-    if (!enabled || LOAD_ORDER.some(function (k) { return tracks[k].state === "loading"; })) return;
-    var key = LOAD_ORDER.filter(function (k) { return tracks[k].state === "idle"; })[0];
+    if (!wantLoad || LOAD_ORDER.some(function (k) { return tracks[k].state === "loading"; })) return;
+    var key = LOAD_ORDER.filter(function (k) { return tracks[k].state === "idle" || (ctx && tracks[k].state === "fetched"); })[0];
     if (!key) return;
     var tr = tracks[key];
     if (!tr.url || !window.fetch || !window.Promise || location.protocol === "file:") { tr.state = "none"; loadTracks(); return; }
     tr.state = "loading";
-    fetch(tr.url).then(function (r) {
+    var early = false;                          // ctx ができる前にほどこうとしたか（だめでも、できてからもう一度試せる）
+    (tr.raw ? Promise.resolve(tr.raw) : fetch(tr.url).then(function (r) {
       if (!r.ok) throw new Error("no track");
       return r.arrayBuffer();
-    }).then(decode).then(function (buf) {
+    })).then(function (ab) {
+      tr.raw = null; early = !ctx;
+      if (early) tr.raw = ab.slice(0);          // ほどくと元のデータは使えなくなるので、写しを取っておく
+      return decode(ab);
+    }).then(function (buf) {
+      tr.raw = null;
       tr.end = Math.min(tr.end, buf.duration);
       tr.buf = buf; tr.state = "ready";
       route(ROUTE_FADE);                        // もうその場面なら、合成からクロスフェード
-    }).catch(function () { tr.state = "none"; }).then(loadTracks);
+    }).catch(function () { tr.state = early && tr.raw ? "fetched" : "none"; }).then(loadTracks);
   }
   // クロスフェードの形（重なっているあいだの大きさが一定になる）
   var FADE_IN = new Float32Array(33), FADE_OUT = new Float32Array(33);
   for (var fc = 0; fc < 33; fc++) { FADE_IN[fc] = Math.sin(fc / 32 * Math.PI / 2); FADE_OUT[fc] = Math.cos(fc / 32 * Math.PI / 2); }
   FADE_OUT[32] = 0;
+  var LINE_IN = new Float32Array([0, 1]), LINE_OUT = new Float32Array([1, 0]);   // 同じ演奏どうし（same）を重ねるとき
 
   /** 曲の 1 周ぶんを予約する：t0 に from 秒の位置から始めて、end で終わる。終わりの xfade 秒は次の 1 周の頭と重なる */
   function addSeg(tr, t0, from, fadeIn) {
     var s = ctx.createBufferSource(), g = gain(ctx, fadeIn ? 0 : 1), tOut = t0 + tr.end - tr.xfade - from;
     s.buffer = tr.buf; s.connect(g); g.connect(tr.voice.g);
-    if (fadeIn) g.gain.setValueCurveAtTime(FADE_IN, t0, tr.xfade);
-    g.gain.setValueCurveAtTime(FADE_OUT, tOut, tr.xfade);
+    if (fadeIn) g.gain.setValueCurveAtTime(tr.same ? LINE_IN : FADE_IN, t0, tr.xfade);
+    g.gain.setValueCurveAtTime(tr.same ? LINE_OUT : FADE_OUT, tOut, tr.xfade);
     s.start(t0, from); s.stop(tOut + tr.xfade + 0.01);
     tr.voice.segs.push({ src: s, t0: t0, from: from, next: tOut });
   }
@@ -518,11 +533,36 @@
     else overNext = Infinity;
   }
 
+  /* ---------- 操作の前でも音を出せるか ----------
+   * いきなり AudioContext を作ると、出せないブラウザではコンソールに警告が出る。
+   * 先に無音の短い音声を再生してみて（断られても警告は出ない）、通ったときだけ AudioContext を作って確かめる。 */
+  function silentWav() {
+    var n = 800, b = "RIFF" + le(36 + n, 4) + "WAVEfmt " + le(16, 4) + le(1, 2) + le(1, 2) + le(8000, 4) + le(8000, 4) + le(1, 2) + le(8, 2) + "data" + le(n, 4);
+    for (var i = 0; i < n; i++) b += "\x80";
+    return "data:audio/wav;base64," + btoa(b);
+  }
+  function le(v, bytes) { var s = ""; while (bytes--) { s += String.fromCharCode(v & 255); v >>= 8; } return s; }
+  /** cb(true/false) を 1 回だけ呼ぶ。limit（ミリ秒）までに分からなければ false */
+  function probeAutoplay(limit, cb) {
+    var done = false, poll = null, tm = setTimeout(function () { finish(false); }, limit);
+    function finish(ok) { if (done) return; done = true; clearTimeout(tm); clearInterval(poll); cb(ok); }
+    try {
+      var a = new Audio(silentWav()), p = a.play();
+      if (!p || !p.then) return finish(false);
+      p.then(function () {
+        if (done) return;
+        if (!ensure()) return finish(false);
+        wake();
+        poll = setInterval(function () { if (ctx.state === "running") finish(true); }, 10);
+      }, function () { finish(false); });
+    } catch (e) { finish(false); }
+  }
+
   var Sound = {
     get enabled() { return enabled; },
     BPM: BPM,
     setEnabled: function (on) {
-      enabled = !!on;
+      enabled = wantLoad = !!on;
       if (enabled) {
         if (!ensure()) return;
         wake();
@@ -534,6 +574,9 @@
         if (ctx.state === "running") ctx.suspend();     // オフのときは処理もしない
       }
     },
+    /** 曲を先に読んでおく（まだ鳴らさない。操作の前でもよい） */
+    preload: function () { wantLoad = true; loadTracks(); },
+    probeAutoplay: probeAutoplay,
     /** 画面にふれたときに呼ぶ（ブラウザの自動再生制限を外す） */
     unlock: function () { if (enabled) wake(); },
     startBgm: function () {
@@ -556,8 +599,8 @@
       if (synthOn) eng.setScene(name);
       route(ROUTE_FADE);
     },
-    /** 新しい試合：試合中の曲（anthem）を頭に戻す。opening は続きのまま */
-    newMatch: function () { stopTrack(tracks.anthem, 0.12); tracks.anthem.pos = 0; },
+    /** 前半・後半の開始：試合中の曲（anthem）を頭に戻す。opening は続きのまま */
+    newHalf: function () { stopTrack(tracks.anthem, 0.12); tracks.anthem.pos = 0; },
     get currentScene() { return scene; },
     /** 確かめ用：いまの状態。playing は anthem / opening / synth（合成）/ none。sounding は今重なって鳴っている音源の数 */
     status: function () {

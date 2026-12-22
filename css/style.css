@@ -419,6 +419,24 @@ button { font-family: inherit; }
   .rotate-msg div { font-size: 22px; }
 }
 
+/* ---------- 入口（タップしてスタート） ---------- */
+.splash {
+  position: absolute; inset: 0; z-index: 60; background: var(--bg); cursor: pointer;
+  padding: var(--sat) var(--sar) var(--sab) var(--sal);
+  transition: opacity .35s ease-out;
+}
+.splash[hidden] { display: none; }
+.splash.leave { opacity: 0; }
+.splash-in { position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 44px; padding: 20px 24px 130px; visibility: hidden; }
+.splash.ready .splash-in { visibility: visible; animation: fadeIn .3s ease-out; }
+.splash-logo { width: min(56vw, 220px); height: auto; }
+.splash-start { border: 0; background: none; padding: 12px; color: #fff; font-size: 21px; font-weight: 800; letter-spacing: .06em; white-space: nowrap; cursor: pointer; animation: breathe 1.8s ease-in-out infinite alternate; }
+@keyframes breathe { from { opacity: 1; } to { opacity: .45; } }
+.splash-foot { position: absolute; left: 0; right: 0; bottom: 18px; display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 13px; color: var(--sub); }
+.splash-foot .btn { font-size: 14px; padding: 8px 16px; min-height: 44px; }
+.splash-foot small { font-size: 11px; color: var(--sub-2); }
+#scr-title.active { animation: none; }   /* タイトルは入口の画面が薄れて現れる（横から入らない） */
+
 /* 小さい画面 */
 @media (max-height: 680px) {
   .callband { height: 68px; margin-top: 4px; --call-av: 48px; }
@@ -437,7 +455,7 @@ body.reduce *, body.reduce *::before, body.reduce *::after { animation-duration:
 body.reduce .confetti { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .screen.active { animation: none; }
-  .title-logo, .finger, .ball-ico, .nr-balto .avatar, .card-mini.lv5 { animation: none; }
+  .title-logo, .splash-start, .finger, .ball-ico, .nr-balto .avatar, .card-mini.lv5 { animation: none; }
 }
 
 /* ---------- プチ情報・紹介カード ---------- */

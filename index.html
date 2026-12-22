@@ -183,6 +183,19 @@
   </div>
   <div class="modal" id="modal-card" hidden><div class="card-big-wrap" id="card-big"></div></div>
 
+  <!-- 入口（起動時に 1 回だけ。ここのタップで音を出せるようになる） -->
+  <div class="splash" id="splash">
+    <div class="splash-in">
+      <img class="splash-logo" src="assets/logo.png" alt="愛媛オレンジバイキングス" draggable="false">
+      <button class="splash-start">タップしてスタート</button>
+      <div class="splash-foot">
+        <span id="splash-note">音が出ます</span>
+        <button class="btn btn-sub sound-toggle" data-act="sound-toggle">🔊 サウンド ON</button>
+        <small>検討用の試作版（非公式）</small>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast"></div>
   <div class="rotate-msg" id="rotate-msg"><div>📱<br>縦向きでお楽しみください</div></div>
 </div>
