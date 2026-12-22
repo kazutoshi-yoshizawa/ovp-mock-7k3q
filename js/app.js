@@ -589,6 +589,7 @@
       if (to === "play") startMatch(); else show(to || "home");
     },
     "tipoff-start": function () {
+      Sound.newMatch();   // 試合中の曲を頭から
       show("game");
       requestAnimationFrame(function () {
         G.start(match.lineup, { reduce: reduceOn() });
@@ -601,8 +602,8 @@
     },
     "pause": function () { pauseGame(); },
     "resume": function () { resumeGame(); },
-    "restart": function () { $("modal-pause").hidden = true; G.stop(); if (S.data.settings.sound) Sound.startBgm(); startMatch(); },
-    "quit": function () { $("modal-pause").hidden = true; G.stop(); if (S.data.settings.sound) Sound.startBgm(); show("home"); },
+    "restart": function () { $("modal-pause").hidden = true; G.stop(); startMatch(); if (S.data.settings.sound) Sound.startBgm(); },
+    "quit": function () { $("modal-pause").hidden = true; G.stop(); show("home"); if (S.data.settings.sound) Sound.startBgm(); },
     "reset-ask": function () { $("modal-confirm").hidden = false; },
     "reset-do": function () { S.reset(); applySettings(); $("modal-confirm").hidden = true; toast("データを消去しました"); renderSettings(); },
     "modal-close": function () { $("modal-confirm").hidden = true; $("modal-card").hidden = true; },

@@ -1,15 +1,25 @@
-/* 音：Web Audio でプログラムから鳴らす（音声ファイル・外部の素材なし）。既定は ON（最初の操作のときに鳴り始める）。
+/* 音：Web Audio でプログラムから鳴らす（試合中の曲だけは音声ファイル）。既定は ON（最初の操作のときに鳴り始める）。
  *
  * BGM：テンポ 104 のヒップホップ／ファンク寄りのビート（オリジナルの短いフレーズだけ）。
  *   太いキック／スネア＋クラップ／刻むハイハット／うねるベース（サブ＋軽い歪み）／ブラスのスタブ／
  *   オルガン／観客のざわめきと歓声／バッシュの「キュッ」／ドリブルの音。
  *   16 小節の曲を A・B・C の 3 パターンで回す。場面（home / game / last10 / fever / half / result）で
  *   中身を変え、切り替えは小節の頭で行う。
+ * 試合中（game / last10 / fever）は、合成のかわりに音声ファイルの曲（TRACK_URL）を流す。
  * 予約は AudioContext の時刻で先読みする（setInterval は「次の 0.15 秒ぶんを予約する」きっかけに使うだけ）。
  * 出口：コンプレッサー → やわらかいリミッター（波形の上限 0.89）で音割れを防ぐ。
  */
 (function () {
   "use strict";
+  /* ---------- 試合中に流す曲（音声ファイル）----------
+   * 差し替えるときはここだけ直す。"" にすると曲を使わず（読み込みもしない）、合成の試合用 BGM になる。
+   * ファイルが無い・読めないときも、自動で合成の試合用 BGM を使う。
+   * （ただし無いファイルを指したままだと、ブラウザ自身が開発者用コンソールに 404 を 1 行出す。出したくなければ "" に） */
+  var TRACK_URL = "assets/audio/opening.m4a";
+  var TRACK_END = 77.0;        // ここまで来たら頭に戻る（秒。この先は無音）
+  var TRACK_GAIN_DB = -3;      // 曲の音量。出口のコンプレッサーが全体を持ち上げるので、これで合成の試合用 BGM より少し大きい程度。上げすぎると効果音が埋もれる
+  var TRACK_SCENES = { game: true, last10: true, fever: true };
+
   var BPM = 104, STEP = 60 / BPM / 4, BAR = STEP * 16;
   var LOOKAHEAD = 0.15, TICK_MS = 25;
 
@@ -335,7 +345,10 @@
 
   /* ---------- いま鳴らしている環境 ---------- */
   var ctx = null, master = null, sfxBus = null, bgmBus = null, duckG = null, eng = null, sfx = null;
-  var enabled = false, bgmOn = false, timer = null, scene = "home";
+  var enabled = false, bgmOn = false, synthOn = false, timer = null, scene = "home";
+  // 曲：state は idle / loading / ready / none（使えない）、pos は止めた位置（秒）、voice は今鳴っている 1 本
+  var track = { state: "idle", buf: null, pos: 0, voice: null };
+  var trackBus = null, overBus = null, over = null, overNext = 0, overScene = null;
 
   function ensure() {
     if (ctx) return ctx;
@@ -350,6 +363,9 @@
     bgmBus = gain(ctx, 0.5); bgmBus.connect(duckG);
     eng = new Engine(ctx, bgmBus);
     sfx = new Engine(ctx, sfxBus);
+    trackBus = gain(ctx, Math.pow(10, TRACK_GAIN_DB / 20)); trackBus.connect(duckG);
+    overBus = gain(ctx, 0); overBus.connect(duckG);
+    over = new Engine(ctx, overBus);      // 曲に重ねる歓声など
     return ctx;
   }
   /** 止まっていたら動かす（iPhone は電話などのあと interrupted になる）。操作のハンドラの中で呼ぶと確実 */
@@ -357,7 +373,113 @@
     if (!ctx || ctx.state === "running" || ctx.state === "closed") return;
     try { var p = ctx.resume(); if (p && p.catch) p.catch(function () { /* 次の操作でまた試す */ }); } catch (e) { /* */ }
   }
-  function pump() { if (bgmOn && ctx) eng.scheduleUntil(ctx.currentTime + LOOKAHEAD); }
+  function pump() {
+    if (!bgmOn || !ctx) return;
+    if (synthOn) eng.scheduleUntil(ctx.currentTime + LOOKAHEAD);
+    else if (track.voice) overlay();
+  }
+
+  /** いまの場面に合わせて、曲か合成のどちらか一方だけを鳴らす。fade は曲のフェードの長さ（秒） */
+  function route(fade) {
+    if (!ctx) return;
+    var wantTrack = bgmOn && !!track.buf && !!TRACK_SCENES[scene];
+    if (wantTrack) { stopSynth(); startTrack(fade); }
+    else { stopTrack(fade); if (bgmOn) startSynth(); else stopSynth(); }
+  }
+  function startSynth() {
+    if (synthOn) return;
+    synthOn = true;
+    // 止めた位置の次の小節の頭から続ける
+    eng.step = Math.ceil(eng.step / 16) * 16;
+    eng.next = ctx.currentTime + 0.08;
+    eng.scene = scene; eng.pending = null; eng.sceneBar = Math.floor(eng.step / 16);
+    bgmBus.gain.cancelScheduledValues(ctx.currentTime);
+    bgmBus.gain.setValueAtTime(0.0001, ctx.currentTime);
+    bgmBus.gain.exponentialRampToValueAtTime(0.5, ctx.currentTime + 0.4);
+    eng.startAmbience(ctx.currentTime, AMB[scene] || 0.0001);
+    pump();
+  }
+  function stopSynth() {
+    if (!synthOn) return;
+    synthOn = false;
+    var t = ctx.currentTime;
+    bgmBus.gain.cancelScheduledValues(t);
+    bgmBus.gain.setTargetAtTime(0.0001, t, 0.05);
+    eng.stopAmbience(t);
+  }
+
+  /* ---------- 試合中の曲 ---------- */
+  function decode(ab) {
+    return new Promise(function (ok, ng) {      // 古い Safari はコールバック版だけ
+      var p = ctx.decodeAudioData(ab, ok, ng);
+      if (p && p.then) p.then(ok, ng);
+    });
+  }
+  /** 裏で読み込む（最初の操作のあと・サウンドが ON のときだけ）。使えないときは黙って合成のまま */
+  function loadTrack() {
+    if (track.state !== "idle") return;
+    if (!TRACK_URL || !window.fetch || !window.Promise || location.protocol === "file:") { track.state = "none"; return; }
+    track.state = "loading";
+    fetch(TRACK_URL).then(function (r) {
+      if (!r.ok) throw new Error("no track");
+      return r.arrayBuffer();
+    }).then(decode).then(function (buf) {
+      track.end = Math.min(TRACK_END, buf.duration);
+      softenLoop(buf, track.end);
+      track.buf = buf; track.state = "ready";
+      route(0.5);                               // もう試合が始まっていれば、合成からクロスフェード
+    }).catch(function () { track.state = "none"; });
+  }
+  /** つなぎ目（終わり→頭）で「プツッ」と鳴らないよう、終わりを下げ、頭をごく短く立ち上げる */
+  function softenLoop(buf, end) {
+    var sr = buf.sampleRate, e = Math.min(buf.length, Math.floor(end * sr)), nOut = Math.floor(0.25 * sr), nIn = Math.floor(0.006 * sr);
+    for (var c = 0; c < buf.numberOfChannels; c++) {
+      var d = buf.getChannelData(c), i;
+      for (i = 0; i < nOut; i++) d[e - 1 - i] *= i / nOut;
+      for (i = 0; i < nIn; i++) d[i] *= i / nIn;
+    }
+  }
+  /** 曲の今の位置（秒） */
+  function trackPos() {
+    var v = track.voice;
+    return v ? (v.from + Math.max(0, ctx.currentTime - v.t0)) % track.end : track.pos;
+  }
+  function startTrack(fade) {
+    if (track.voice) return;
+    var t = ctx.currentTime + 0.02, s = ctx.createBufferSource(), g = gain(ctx, 0);
+    s.buffer = track.buf; s.loop = true; s.loopStart = 0; s.loopEnd = track.end;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + fade);
+    s.connect(g); g.connect(trackBus);
+    s.start(t, track.pos);
+    track.voice = { src: s, g: g, t0: t, from: track.pos };
+    overBus.gain.cancelScheduledValues(t); overBus.gain.setTargetAtTime(0.5, t, 0.1);
+    over.startAmbience(t, 0.0001); overScene = null;
+  }
+  function stopTrack(fade) {
+    var v = track.voice;
+    if (!v) return;
+    track.pos = trackPos(); track.voice = null;
+    var t = ctx.currentTime, now = Math.max(0, Math.min(1, v.g.gain.value));
+    v.g.gain.cancelScheduledValues(t); v.g.gain.setValueAtTime(now, t); v.g.gain.linearRampToValueAtTime(0, t + fade);
+    v.src.stop(t + fade + 0.02);
+    overBus.gain.cancelScheduledValues(t); overBus.gain.setTargetAtTime(0, t, fade / 3);
+    over.stopAmbience(t);
+  }
+  /**
+   * 曲に薄く重ねる盛り上げ。曲とテンポが合わないと濁るので、拍のある音（手拍子・ハイハット）は使わず、
+   * 拍のない音だけにする：ブースト中＝歓声、残り 10 秒＝客席のざわめきと、だんだん高くなるノイズ。
+   */
+  function overlay() {
+    var t = ctx.currentTime;
+    if (overScene !== scene) {
+      overScene = scene; overNext = t;
+      over.ambLevel(t, scene === "game" ? 0.0001 : AMB[scene]);
+    }
+    if (t < overNext) return;
+    if (scene === "fever") { over.cheer(t + 0.02, 2.2, 0.06); overNext = t + BAR * 2; }
+    else if (scene === "last10") { over.riser(t + 0.02, BAR * 2, 0.05); overNext = t + BAR * 2; }
+    else overNext = Infinity;
+  }
 
   var Sound = {
     get enabled() { return enabled; },
@@ -368,6 +490,7 @@
         if (!ensure()) return;
         wake();
         master.gain.value = 0.9;
+        loadTrack();
       } else if (ctx) {
         Sound.stopBgm();
         master.gain.value = 0;
@@ -380,37 +503,30 @@
       if (!enabled || !ensure() || bgmOn) return;
       wake();
       bgmOn = true;
-      // 止めた位置の次の小節の頭から続ける
-      eng.step = Math.ceil(eng.step / 16) * 16;
-      eng.next = ctx.currentTime + 0.08;
-      eng.scene = scene; eng.pending = null; eng.sceneBar = Math.floor(eng.step / 16);
-      bgmBus.gain.cancelScheduledValues(ctx.currentTime);
-      bgmBus.gain.setValueAtTime(0.0001, ctx.currentTime);
-      bgmBus.gain.exponentialRampToValueAtTime(0.5, ctx.currentTime + 0.4);
-      eng.startAmbience(ctx.currentTime, AMB[scene] || 0.0001);
-      pump();
+      route(0.2);
       timer = setInterval(pump, TICK_MS);
     },
+    /** 止める（一時停止・画面を離れたとき・オフ）。曲は位置を覚えていて、次の startBgm で続きから鳴る */
     stopBgm: function () {
       if (!bgmOn) return;
       bgmOn = false; clearInterval(timer); timer = null;
-      if (ctx) {
-        var t = ctx.currentTime;
-        bgmBus.gain.cancelScheduledValues(t);
-        bgmBus.gain.setTargetAtTime(0.0001, t, 0.05);
-        eng.stopAmbience(t);
-      }
+      route(0.12);
     },
-    /** 場面：home / game / last10 / fever / half / result（小節の頭で切り替わる） */
+    /** 場面：home / game / last10 / fever / half / result。合成どうしは小節の頭で、曲との行き来は短いクロスフェードで切り替わる */
     scene: function (name) {
-      if (name === scene && (!eng || !eng.pending || eng.pending === name)) return;
+      if (name === scene) return;
       scene = name;
-      if (eng) eng.setScene(name);
+      if (synthOn) eng.setScene(name);
+      route(0.5);
     },
+    /** 新しい試合：曲を頭に戻す */
+    newMatch: function () { stopTrack(0.12); track.pos = 0; },
     get currentScene() { return scene; },
-    /** 確かめ用：いまの状態 */
+    /** 確かめ用：いまの状態。playing は track（曲）／synth（合成）／none、trackPos は曲の位置（秒） */
     status: function () {
-      return { ctx: ctx ? ctx.state : "none", bgmOn: bgmOn, step: eng ? eng.step : 0, scene: eng ? eng.scene : scene, timer: !!timer };
+      return { ctx: ctx ? ctx.state : "none", bgmOn: bgmOn, playing: track.voice ? "track" : synthOn ? "synth" : "none",
+        track: track.state, trackPos: ctx && track.buf ? Math.round(trackPos() * 100) / 100 : 0,
+        step: eng ? eng.step : 0, scene: scene, timer: !!timer };
     },
     setFever: function (on) { /* 互換用：場面は game.js が scene() で伝える */ },
     /** BGM を一瞬下げる（大きな効果音を聞かせる） */
