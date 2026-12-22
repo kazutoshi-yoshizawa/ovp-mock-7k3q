@@ -206,7 +206,8 @@ button { font-family: inherit; }
 .hud-score.close b { transform: scale(1.14); }
 .score-new { display: none; font-style: normal; font-size: 10px; color: var(--ink); background: #FFE2B8; border-radius: 5px; padding: 1px 5px; margin-right: 6px; letter-spacing: 0; }
 .hud-score.new .score-new { display: inline-block; }
-.timebar { flex: none; height: 6px; margin: 0 12px; background: rgba(255,255,255,.15); border-radius: 3px; overflow: hidden; }
+/* タイムゲージは非表示（2026-12-22：残り秒数とカウントダウンがあるので外した。戻すときは display を消す） */
+.timebar { display: none; flex: none; height: 6px; margin: 0 12px; background: rgba(255,255,255,.15); border-radius: 3px; overflow: hidden; }
 .timebar-fill { height: 100%; background: linear-gradient(90deg, var(--orange), var(--gold)); transform-origin: left; }
 
 /* 自己ベストとの競走：左端 0・右端＝自己ベスト。グレーの印＝自己ベストのときの今ごろ */
