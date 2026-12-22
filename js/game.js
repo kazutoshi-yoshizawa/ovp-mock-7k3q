@@ -1282,9 +1282,11 @@
     document.getElementById("fx-layer").classList.toggle("cd-on", vis && !st.fever);   // 掛け声を上に小さく
     if (n === cdShown || st.paused) return;
     cdShown = n;
-    document.getElementById("hud-time").className = "hud-time" + (n ? " last cd" + n : "");
+    document.getElementById("hud-time").className = "hud-time" + (n ? " cd" + n : "");   // パネルが 1 秒ごとに少しふくらむ
     if (!n) return;
-    el.innerHTML = "<span class='cd" + n + "'>" + n + "</span>";        // 作り直すと、出てくる動きが 1 回だけ流れる
+    var cv = document.createElement("canvas");                          // 作り直すと、出てくる動きが 1 回だけ流れる
+    LED.draw(cv, n, { pitch: G.cell * 3.7 / 16, thick: 2, len: 5, color: "red", rim: true, pad: 1.3 });
+    el.innerHTML = ""; el.appendChild(cv);
     Sound.play("countdown", n);
   }
 
@@ -1295,9 +1297,11 @@
     document.getElementById("score").textContent = st.score.toLocaleString();
     document.getElementById("hud-half").textContent = st.half === 1 ? "前半" : "後半";
     var sec = Math.ceil(st.time / 1000);
-    if (sec !== lastTimeShown) {
-      lastTimeShown = sec;
-      document.getElementById("time-num").textContent = sec;
+    var key = sec + "@" + window.devicePixelRatio;
+    if (key !== lastTimeShown) {                                          // LED は数字が変わったときだけ描く
+      lastTimeShown = key;
+      LED.draw(document.getElementById("time-led"), (sec < 10 ? " " : "") + sec, { pitch: 2.67, thick: 2, len: 4, color: sec <= L.COUNT_FROM ? "red" : "amber", off: true });
+      document.getElementById("hud-time").setAttribute("aria-label", "残り" + sec + "秒");
     }
     updateCountdown();
     updateRace(dt);

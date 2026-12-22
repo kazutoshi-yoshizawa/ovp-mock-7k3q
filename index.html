@@ -88,7 +88,7 @@
     <div class="hud">
       <button class="icon-btn" id="btn-pause" data-act="pause" aria-label="一時停止">⏸</button>
       <div class="hud-half" id="hud-half">前半</div>
-      <div class="hud-time" id="hud-time"><span id="time-num">30</span><small>秒</small></div>
+      <div class="hud-time" id="hud-time" role="img" aria-label="残り30秒"><canvas id="time-led"></canvas></div>
       <div class="hud-score" id="hud-score"><small><em class="score-new">NEW</em>SCORE</small><b id="score">0</b></div>
     </div>
     <div class="timebar"><div class="timebar-fill" id="timebar"></div></div>
@@ -220,6 +220,7 @@
 <script src="js/audio.js"></script>
 <script src="js/fx.js"></script>
 <script src="js/faces.js"></script>
+<script src="js/led.js"></script>
 <script src="js/game.js"></script>
 <script src="js/app.js"></script>
 </body>

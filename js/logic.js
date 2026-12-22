@@ -589,6 +589,32 @@
     return n >= 1 && n <= L.COUNT_FROM ? n : 0;
   };
 
+  /* ---------- LED の数字（7 セグメントを丸い粒で） ----------
+   * a＝上、b＝右上、c＝右下、d＝下、e＝左下、f＝左上、g＝まん中
+   */
+  L.LED_SEGMENTS = { "0": "abcdef", "1": "bc", "2": "abdeg", "3": "abcdg", "4": "bcfg", "5": "acdfg", "6": "acdefg", "7": "abc", "8": "abcdefg", "9": "abcdfg", " ": "" };
+  /**
+   * 1 文字ぶんの粒。thick：セグメントの太さ（粒の列の数）、len：セグメントの長さ（粒の数）。
+   * 返り値 { w, h, dots: [{ r, c, on }] }（横 len+2×thick、縦 2×len+3×thick。消えている粒も入る）。":" は粒の点 2 つ
+   */
+  L.ledGlyph = function (ch, thick, len) {
+    var t = thick, h = 2 * len + 3 * t, dots = [];
+    function block(r0, c0, rows, cols, on) {
+      for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) dots.push({ r: r0 + r, c: c0 + c, on: on });
+    }
+    if (ch === ":") {
+      var y = t + Math.floor((len - t) / 2);
+      block(y, 0, t, t, true); block(h - y - t, 0, t, t, true);
+      return { w: t, h: h, dots: dots };
+    }
+    var seg = L.LED_SEGMENTS[ch] || "", right = t + len, mid = t + len, low = mid + t;
+    function on(s) { return seg.indexOf(s) >= 0; }
+    block(0, t, t, len, on("a")); block(mid, t, t, len, on("g")); block(low + len, t, t, len, on("d"));
+    block(t, 0, len, t, on("f")); block(t, right, len, t, on("b"));
+    block(low, 0, len, t, on("e")); block(low, right, len, t, on("c"));
+    return { w: len + 2 * t, h: h, dots: dots };
+  };
+
   L.TITLES = [
     { id: "first", name: "デビュー", desc: "初めての試合をプレイ" },
     { id: "chain10", name: "10チェーン", desc: "一度に10個つなぐ" },

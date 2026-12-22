@@ -188,17 +188,15 @@ button { font-family: inherit; }
 #scr-game > *:not(.arena) { position: relative; z-index: 1; }
 .hud { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 10px; min-height: 58px; }
 .hud-half { flex: none; font-size: 14px; font-weight: 900; background: var(--orange); border-radius: 999px; padding: 4px 10px; }
-.hud-time { flex: none; display: flex; align-items: baseline; gap: 2px; font-weight: 900; color: var(--sub); min-width: 64px; }
-.hud-time span { font-size: 26px; font-variant-numeric: tabular-nums; }
-.hud-time small { font-size: 13px; }
-/* 残り 5 秒：盤面の数字と同じ色で、1 秒ごとに少しふくらむ */
-.hud-time.last { color: var(--cd); transform-origin: 30% 60%; }
-.hud-time.last span { font-size: 32px; line-height: 1; }
+/* 残り時間：黒いパネルに LED の数字（js/led.js）。残り 5 秒からは赤、1 秒ごとにパネルが少しふくらむ */
+.hud-time { flex: none; display: flex; padding: 3px 5px; border-radius: 7px; background: #060606; border: 2px solid #37373C; transition: border-color .3s, box-shadow .3s; }
+.hud-time canvas { display: block; }
 .hud-time.cd5, .hud-time.cd3, .hud-time.cd1 { animation: timeTickA .5s ease-out; }
 .hud-time.cd4, .hud-time.cd2 { animation: timeTickB .5s ease-out; }
-@keyframes timeTickA { 0% { transform: scale(1.25); } 100% { transform: scale(1); } }
-@keyframes timeTickB { 0% { transform: scale(1.25); } 100% { transform: scale(1); } }
-.cd5 { --cd: #FFFFFF; } .cd4 { --cd: #FFE3C4; } .cd3 { --cd: #FFC48A; } .cd2 { --cd: #FF9A3C; } .cd1 { --cd: #FF7A0A; }
+@keyframes timeTickA { 0% { transform: scale(1.14); } 100% { transform: scale(1); } }
+@keyframes timeTickB { 0% { transform: scale(1.14); } 100% { transform: scale(1); } }
+/* ブースト中は時計が止まっている印に、枠がオレンジになる */
+#scr-game.fever .hud-time { border-color: var(--orange); box-shadow: 0 0 10px rgba(237,109,0,.6); }
 .hud-score { flex: 1; text-align: right; line-height: 1; }
 .hud-score small { display: block; font-size: 11px; color: var(--sub); font-weight: 800; letter-spacing: .1em; }
 .hud-score b { color: var(--orange-l); font-size: 28px; font-weight: 900; font-variant-numeric: tabular-nums; }
@@ -304,10 +302,10 @@ button { font-family: inherit; }
 .bt-record { top: 34%; color: #fff; -webkit-text-stroke: 3px var(--orange); text-shadow: 0 5px 0 #000, 0 0 26px rgba(255,154,60,1), 0 0 54px rgba(237,109,0,.8); animation: bigSlam 1.9s ease-out forwards; }
 .bt-record .bt-sub { font-size: 17px; padding: 4px 14px; border-radius: 999px; background: rgba(11,11,12,.88); text-shadow: none; }
 /* 残り 5 秒からの数字：盤面の中央に、コマが透ける濃さで */
-.countdown { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; opacity: .62; transition: opacity .25s; }
+.countdown { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; opacity: .84; transition: opacity .25s; }
 .countdown[hidden] { display: none; }
 .countdown.wait { opacity: .2; }
-.countdown span { font-size: calc(var(--cell, 60px) * 3.6); line-height: 1; font-weight: 900; color: var(--cd); font-variant-numeric: tabular-nums; -webkit-text-stroke: 8px rgba(11,11,12,.85); paint-order: stroke fill; animation: cdIn .32s ease-out; }
+.countdown canvas { animation: cdIn .32s ease-out; }
 @keyframes cdIn { 0% { transform: scale(1.35); opacity: .7; } 100% { transform: scale(1); opacity: 1; } }
 /* 数字が出ているあいだ、掛け声は上に小さく・カットインは下へ */
 .big-text { transition: top .2s, scale .2s, translate .2s; }
