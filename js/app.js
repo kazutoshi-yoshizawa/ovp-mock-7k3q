@@ -402,7 +402,6 @@
     G.stop();
     var d = S.data, st = d.stats;
     var prevBest = st.best || 0, isRecord = res.score > prevBest;
-    var prevTl = L.validTimeline(d.bestTimeline, prevBest) ? d.bestTimeline : null;
     if (isRecord) d.bestTimeline = res.timeline;
     st.plays++; st.best = Math.max(prevBest, res.score);
     st.maxChain = Math.max(st.maxChain, res.maxChain);
@@ -412,6 +411,8 @@
     var now = new Date();
     d.top.push({ score: res.score, date: now.getFullYear() + "/" + (now.getMonth() + 1) + "/" + now.getDate() });
     d.top.sort(function (a, b) { return b.score - a.score; });
+    // 今回の順位：自分より高い記録の数＋1（同点は同じ順位）。10 位より下は「ランク外」
+    var rank = d.top.filter(function (t) { return t.score > res.score; }).length + 1;
     d.top = d.top.slice(0, 10);
     // 経験値
     var gains = [], seen = {};
@@ -431,9 +432,25 @@
     S.save();
     // MVP＝今日いちばん消した人
     var top = L.pickMvp(match.played, res.perMember), mvp = top && top.m, mvpN = top ? top.n : 0;   // ヘッドコーチは除く。1 つも消していないときは出さない
-    renderResult(res, { isRecord: isRecord, prevBest: prevBest, prevTl: prevTl, gains: gains, newTitles: newTitles, mvp: mvp, mvpN: mvpN });
+    renderResult(res, { isRecord: isRecord, prevBest: prevBest, rank: rank, plays: st.plays, top: d.top, gains: gains, newTitles: newTitles, mvp: mvp, mvpN: mvpN });
     show("result");
     if (!isRecord) domConfetti(30);   // 更新したときは、得点が自己ベストの線を越えた瞬間に（revealScore）
+  }
+
+  /** 今回の順位の 1 行（ファーストビュー用）。上位 10 件の中の順位。10 位より下は「ランク外」 */
+  function rankHeadHtml(score, info) {
+    var top = info.top, rank = info.rank, inTop = rank <= top.length && rank <= 10;
+    if (inTop) return "<div class='rank-head" + (rank === 1 ? " first" : "") + "'><small>今回の順位</small><span><b>" + rank + "</b>位</span><small>これまでの " + info.plays + " 回の中で</small></div>";
+    var last = top[top.length - 1];
+    return "<div class='rank-head out'><small>今回の順位</small><span>ランク外</span><small>10位まであと <b>" + num(last.score - score + 1) + "</b>点</small></div>";
+  }
+  /** これまでの記録の表（下のほう）。上位 5 件と、今回の行を並べる */
+  function rankListHtml(info) {
+    var top = info.top, rank = info.rank, inTop = rank <= top.length && rank <= 10, h = "<div class='rank-box'><ol class='top-list rank-list'>";
+    function row(i, me) { return "<li" + (me ? " class='me'" : "") + "><span class='rk'>" + (i + 1) + "</span><b>" + num(top[i].score) + "</b><small>" + (me ? "今回" : esc(top[i].date)) + "</small></li>"; }
+    for (var i = 0; i < Math.min(5, top.length); i++) h += row(i, inTop && i === rank - 1);
+    if (inTop && rank > 5) h += (rank > 6 ? "<li class='gap'>…</li>" : "") + row(rank - 1, true);
+    return h + "</ol></div>";
   }
 
   function renderResult(res, info) {
@@ -452,11 +469,7 @@
     } else if (pb) {
       h += "<div class='res-best wait' id='res-verdict'>" + (res.score === pb ? "自己ベストに並びました！" : "自己ベストまであと <b>" + num(pb - res.score) + "</b>") + "</div>";
     }
-    var lines = [{ tl: res.timeline, cls: "cur", label: "今回" }];
-    if (pb) lines.unshift({ tl: info.prevTl, best: pb, cls: "ref", label: info.isRecord ? "これまでの自己ベスト" + (info.prevTl ? "" : "（目安）") : "自己ベスト" + (info.prevTl ? "" : "（目安）") });
-    h += "<div class='res-sec'>得点の進み方</div>" + timelineChart(lines);
-    h += "<div class='res-stats'><div><small>最大チェーン</small><b>" + res.maxChain + "</b></div><div><small>最大連鎖</small><b>" + res.maxCascade + "</b></div><div><small>クイズ</small><b>" + (match.quizCorrect ? "正解" : "−") + "</b></div></div>";
-    if (byId[L.HC_ID]) h += "<div class='res-hc'><span id='res-hc-face'></span>HC の作戦　<b>×" + L.hcStep(res.hc).mult.toFixed(1) + "</b>（HC を " + res.hc + " 個）</div>";
+    h += rankHeadHtml(res.score, info);
     if (m) {
       var hasT = !!(TRIVIA[m.id] && TRIVIA[m.id].length);
       h += "<div class='mvp" + (hasT ? " tappable" : "") + "'" + (hasT ? " data-act='mvp-more' role='button'" : "") + "><div class='mvp-label'>本日の MVP</div><div class='mvp-av' id='mvp-av'></div>" +
@@ -467,6 +480,9 @@
         (hasT && TRIVIA[m.id].length > 1 ? "<div class='mvp-more'>タップでほかのプチ情報 ›</div>" : "") + "</div>";
       match.mvp = m;
     }
+    h += "<div class='res-sec'>これまでの記録</div>" + rankListHtml(info);
+    h += "<div class='res-stats'><div><small>最大チェーン</small><b>" + res.maxChain + "</b></div><div><small>最大連鎖</small><b>" + res.maxCascade + "</b></div><div><small>クイズ</small><b>" + (match.quizCorrect ? "正解" : "−") + "</b></div></div>";
+    if (byId[L.HC_ID]) h += "<div class='res-hc'><span id='res-hc-face'></span>HC の作戦　<b>×" + L.hcStep(res.hc).mult.toFixed(1) + "</b>（HC を " + res.hc + " 個）</div>";
     if (res.score >= COUPON_SCORE) {
       h += "<button class='btn btn-gold btn-lg wide' data-act='coupon'>🎟 来場クーポンを受け取る</button>";
     } else {

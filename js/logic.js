@@ -632,8 +632,8 @@
     state.stage = to;
     return { id: L.BEST_CUES[to - 1].id, toBest: best - score };
   };
-  /** 残り 5 秒からの数字（5〜1）。出さないときは 0 */
-  L.COUNT_FROM = 5;
+  /** 残り 3 秒からの数字（3〜1）。出さないときは 0 */
+  L.COUNT_FROM = 3;
   L.countdown = function (time) {
     var n = Math.ceil(time / 1000);
     return n >= 1 && n <= L.COUNT_FROM ? n : 0;

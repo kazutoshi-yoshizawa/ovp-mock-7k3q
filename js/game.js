@@ -1406,7 +1406,7 @@
     }
   }
 
-  /* ---------- 残り 5 秒からのカウントダウン ---------- */
+  /* ---------- 残り 3 秒からのカウントダウン ---------- */
   var cdShown = 0;
   function updateCountdown() {
     var st = G.st, el = document.getElementById("countdown");

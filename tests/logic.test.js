@@ -361,10 +361,10 @@ t("合図：50・80・95%・更新・+1,000 ごとに各 1 回。飛びこえた
   eq(run([4000, 9600, 9700], 10000), "close"); eq(run([4000, 11500, 11900, 12100], 10000), "record,plus2000"); eq(run([100, 90000], 0), "");
   eq(L.nextBestCue({ stage: 0, plus: 0 }, 8200, 10000).toBest, 1800);
 });
-t("カウントダウンの数字：残り 5.0 秒から 5・4・3・2・1、0 で消える。ブースト中は変わらない", function () {
-  [[5001, 0], [5000, 5], [4001, 5], [4000, 4], [3000, 3], [2000, 2], [1000, 1], [1, 1], [0, 0], [24000, 0]].forEach(function (x) { eq(L.countdown(x[0]), x[1], x[0] + "ms"); });
-  var time = 3500; for (var i = 0; i < 500; i++) time = L.stepTime(time, 16, true);
-  eq(L.countdown(time), 4); eq(L.countdown(L.stepTime(time, 600, false)), 3);
+t("カウントダウンの数字：残り 3.0 秒から 3・2・1、0 で消える。ブースト中は変わらない", function () {
+  [[5000, 0], [3001, 0], [3000, 3], [2001, 3], [2000, 2], [1000, 1], [1, 1], [0, 0], [24000, 0]].forEach(function (x) { eq(L.countdown(x[0]), x[1], x[0] + "ms"); });
+  var time = 2500; for (var i = 0; i < 500; i++) time = L.stepTime(time, 16, true);
+  eq(L.countdown(time), 3); eq(L.countdown(L.stepTime(time, 600, false)), 2);
 });
 
 console.log("LED の数字");
