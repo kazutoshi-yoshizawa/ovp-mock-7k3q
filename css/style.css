@@ -756,3 +756,6 @@ body.reduce .big-text { animation: none !important; }
   .mvp { padding: 10px; }
   .mvp-av { zoom: .75; }
 }
+/* 来場クーポンの「あと◯点」は、順位のすぐ下に 1 行で */
+.coupon-hint { font-size: 13px; padding: 7px 8px; white-space: nowrap; }
+.coupon-hint b { font-size: 16px; }

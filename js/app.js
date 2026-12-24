@@ -470,6 +470,11 @@
       h += "<div class='res-best wait' id='res-verdict'>" + (res.score === pb ? "自己ベストに並びました！" : "自己ベストまであと <b>" + num(pb - res.score) + "</b>") + "</div>";
     }
     h += rankHeadHtml(res.score, info);
+    if (res.score >= COUPON_SCORE) {
+      h += "<button class='btn btn-gold btn-lg wide' data-act='coupon'>🎟 来場クーポンを受け取る</button>";
+    } else {
+      h += "<div class='coupon-hint'>" + COUPON_SCORE.toLocaleString() + "点以上で来場クーポン（あと <b>" + (COUPON_SCORE - res.score).toLocaleString() + "</b> 点）</div>";
+    }
     if (m) {
       var hasT = !!(TRIVIA[m.id] && TRIVIA[m.id].length);
       h += "<div class='mvp" + (hasT ? " tappable" : "") + "'" + (hasT ? " data-act='mvp-more' role='button'" : "") + "><div class='mvp-label'>本日の MVP</div><div class='mvp-av' id='mvp-av'></div>" +
@@ -483,11 +488,6 @@
     h += "<div class='res-sec'>これまでの記録</div>" + rankListHtml(info);
     h += "<div class='res-stats'><div><small>最大チェーン</small><b>" + res.maxChain + "</b></div><div><small>最大連鎖</small><b>" + res.maxCascade + "</b></div><div><small>クイズ</small><b>" + (match.quizCorrect ? "正解" : "−") + "</b></div></div>";
     if (byId[L.HC_ID]) h += "<div class='res-hc'><span id='res-hc-face'></span>HC の作戦　<b>×" + L.hcStep(res.hc).mult.toFixed(1) + "</b>（HC を " + res.hc + " 個）</div>";
-    if (res.score >= COUPON_SCORE) {
-      h += "<button class='btn btn-gold btn-lg wide' data-act='coupon'>🎟 来場クーポンを受け取る</button>";
-    } else {
-      h += "<div class='coupon-hint'>" + COUPON_SCORE.toLocaleString() + "点以上で来場クーポン（あと <b>" + (COUPON_SCORE - res.score).toLocaleString() + "</b> 点）</div>";
-    }
     h += "<div class='res-sec'>獲得した経験値</div><div class='gain-list' id='gain-list'></div>";
     if (info.newTitles.length) {
       h += "<div class='res-sec'>称号を獲得</div><div class='title-badges'>" + info.newTitles.map(function (id) {
