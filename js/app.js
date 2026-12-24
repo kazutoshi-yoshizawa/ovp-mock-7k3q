@@ -488,7 +488,7 @@
     h += "<div class='res-sec'>これまでの記録</div>" + rankListHtml(info);
     h += "<div class='res-stats'><div><small>最大チェーン</small><b>" + res.maxChain + "</b></div><div><small>最大連鎖</small><b>" + res.maxCascade + "</b></div><div><small>クイズ</small><b>" + (match.quizCorrect ? "正解" : "−") + "</b></div></div>";
     if (byId[L.HC_ID]) h += "<div class='res-hc'><span id='res-hc-face'></span>HC の作戦　<b>×" + L.hcStep(res.hc).mult.toFixed(1) + "</b>（HC を " + res.hc + " 個）</div>";
-    h += "<div class='res-sec'>獲得した経験値</div><div class='gain-list' id='gain-list'></div>";
+    // 「獲得した経験値」の欄は、いったん出さない（2026-12-24。経験値そのものは今までどおり入る）
     if (info.newTitles.length) {
       h += "<div class='res-sec'>称号を獲得</div><div class='title-badges'>" + info.newTitles.map(function (id) {
         var t = L.TITLES.filter(function (x) { return x.id === id; })[0];
@@ -506,15 +506,6 @@
     if (m) $("mvp-av").appendChild(Faces.avatar(m, "120px", "#ED6D00"));
     var balto = byId.m1;
     if (info.isRecord && balto) $("nr-balto").appendChild(Faces.avatar(balto, "76px", "#ED6D00"));
-    var gl = $("gain-list");
-    info.gains.forEach(function (gn) {
-      var row = document.createElement("div"); row.className = "gain";
-      row.appendChild(Faces.avatar(gn.m, "44px"));
-      row.insertAdjacentHTML("beforeend", "<div class='gain-name'>" + memberLine(gn.m) + "</div>" +
-        "<div class='gain-exp'>+" + gn.add + "<small>EXP</small></div>" +
-        "<div class='gain-lv'>Lv" + gn.lv + (gn.up ? " <em>UP!</em>" : "") + (gn.isNew ? " <em class='nw'>NEW</em>" : "") + "</div>");
-      gl.appendChild(row);
-    });
     revealScore(res.score, info);
     match.lastScore = res.score;
   }
