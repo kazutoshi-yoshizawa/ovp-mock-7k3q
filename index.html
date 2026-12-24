@@ -74,7 +74,7 @@
         <div class="howto-pic pic-hc"><span id="howto-hc-face"></span><i class="hc-tag">HC</i></div>
         <div class="howto-text"><b>④ ヘッドコーチは特別</b>金色の枠のコマは、どの顔ともつながります。4・8・12個消すと、その後の得点が ×1.2・×1.5・×2 に。</div>
       </div>
-      <p class="howto-note">試合は前半30秒＋後半30秒。ハーフタイムにはクイズがあります。</p>
+      <p class="howto-note">試合は前半24秒＋後半24秒。ハーフタイムにはクイズがあります。</p>
     </div>
     <footer class="foot"><button class="btn btn-main btn-lg" data-act="howto-next">OK</button></footer>
   </section>
@@ -89,27 +89,23 @@
   <!-- 試合 -->
   <section class="screen" id="scr-game">
     <div class="arena"></div>
-    <div class="hud">
-      <button class="icon-btn" id="btn-pause" data-act="pause" aria-label="一時停止">⏸</button>
-      <div class="hud-half" id="hud-half">前半</div>
-      <div class="hud-time" id="hud-time" role="img" aria-label="残り30秒"><canvas id="time-led"></canvas></div>
-      <div class="hc-badge" id="hc-badge" hidden>
-        <div class="hcb-top"><span id="hc-face"></span><b id="hc-mult">×1.0</b></div>
-        <div class="hcb-dots" id="hc-dots"></div>
+    <!-- 上段：電光スコアボード（左＝残り時間、中央＝スコア、右＝自己ベスト） -->
+    <div class="sb-wrap"><div class="sb" id="sb">
+      <button class="sb-pause" data-act="pause" aria-label="一時停止"><i></i></button>
+      <div class="sb-side sb-time">
+        <div class="hud-half" id="hud-half">前半</div>
+        <div class="hud-time" id="hud-time" role="img" aria-label="残り24秒"><canvas id="time-led"></canvas></div>
       </div>
-      <div class="hud-score" id="hud-score"><small><em class="score-new">NEW</em>SCORE</small><b id="score">0</b></div>
-    </div>
-    <div class="timebar"><div class="timebar-fill" id="timebar"></div></div>
-    <div class="race none" id="race">
-      <div class="race-text"><span id="race-left"></span><span id="race-right"></span></div>
-      <div class="race-track">
-        <div class="race-bar"><i id="race-fill"></i><i id="race-over"></i></div>
-        <div class="race-pos race-best" id="race-best"><small>BEST</small></div>
-        <div class="race-pos race-pace" id="race-pace"><small>BESTペース</small></div>
-        <div class="race-pos race-tip" id="race-tip"></div>
+      <div class="sb-main">
+        <small>SCORE</small>
+        <div class="sb-led" id="score-box" role="img" aria-label="スコア 0"><canvas id="score-led"></canvas></div>
       </div>
-      <div class="race-cue" id="race-cue"></div>
-    </div>
+      <div class="sb-side sb-best">
+        <small class="sb-tag"><span>BEST</span><span class="rec">NEW RECORD</span></small>
+        <div class="sb-led" id="best-box" role="img" aria-label="自己ベスト なし"><canvas id="best-led"></canvas></div>
+      </div>
+    </div></div>
+    <div class="band-row"><div class="band-cue" id="band-cue"></div></div>
     <div class="callband" id="callband"></div>
     <div class="board-area" id="board-area">
       <div class="board-wrap" id="board-wrap">
@@ -120,6 +116,10 @@
     </div>
     <div class="game-foot">
       <div class="combo" id="combo"></div>
+      <div class="hc-badge" id="hc-badge">
+        <span id="hc-face"></span>
+        <div class="hcb-text"><b id="hc-mult">×1.0</b><div class="hcb-dots" id="hc-dots"></div></div>
+      </div>
       <div class="gauge" id="gauge"><div class="gauge-fill" id="gauge-fill"></div><span class="gauge-label" id="gauge-label">ブーストゲージ</span></div>
     </div>
     <div class="debug-panel" id="debug-panel" hidden></div>
