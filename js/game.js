@@ -213,8 +213,7 @@
     G.lastCall = null; G.showCall(null);
     G.st.cueHold = G.clock + 1200;   // 「後半スタート！」が出ているあいだは、自己ベストの合図を待たせる
     G.updateHud();
-    bigText(half === 1 ? "ティップオフ！" : "後半スタート！", "start");
-    Sound.play("whistle");
+// 始まりの合図（文字とホイッスル）は、app.js の kickoff（3・2・1・GO! VIKES!）が出す
     loop.start();
   };
   /** ハーフタイムの交代：その色のコマの顔が入れかわる */

@@ -393,7 +393,7 @@
       match.lineup = G.lineup.slice();
       Sound.newHalf();   // 後半も試合中の曲を頭から
       show("game");
-      requestAnimationFrame(function () { G.startHalf(2); });
+      requestAnimationFrame(function () { kickoff(2); });
     });
     body.appendChild(btn);
     Sound.play("whistle");
@@ -546,7 +546,15 @@
   }
 
   /* ---------- 一時停止 ---------- */
+  /* 試合の始まりの演出（js/kickoff.js）。前半は 3・2・1 のあと、「GO! VIKES!」で時計と操作が始まる。後半は GO! だけ */
+  function kickoff(half) {
+    var my = match;
+    Kickoff.run($("scr-game"), { full: half === 1, reduce: reduceOn(),
+      tick: function (n) { Sound.play("countdown", n); },
+      go: function () { if (match !== my || current !== "game") return; G.startHalf(half); Sound.play("whistle"); } });
+  }
   function pauseGame() {
+    if (Kickoff.counting()) return;   // 数えているあいだは、まだ始まっていない
     if (current !== "game") return;
     if (G.pause()) { $("modal-pause").hidden = false; Sound.stopBgm(); }
   }
@@ -575,7 +583,7 @@
       show("game");
       requestAnimationFrame(function () {
         G.start(match.lineup, { reduce: reduceOn(), best: S.dayBest(), bestTimeline: S.day().timeline });
-        G.startHalf(1);
+        kickoff(1);   // 数えているあいだにコマが降ってくる。「GO!」で G.startHalf(1)
       });
     },
     "sound-toggle": function () {
@@ -585,7 +593,7 @@
     "pause": function () { pauseGame(); },
     "resume": function () { resumeGame(); },
     "restart": function () { $("modal-pause").hidden = true; G.stop(); startMatch(match.name); startBgm(); },
-    "quit": function () { $("modal-pause").hidden = true; G.stop(); show("home"); startBgm(); },
+    "quit": function () { Kickoff.cancel(); $("modal-pause").hidden = true; G.stop(); show("home"); startBgm(); },
     "reset-ask": function () { $("modal-confirm").hidden = false; },
     "reset-do": function () { S.reset(); applySettings(); $("modal-confirm").hidden = true; toast("今日の記録を消去しました"); renderSettings(); },
     "modal-close": function () { $("modal-confirm").hidden = true; $("modal-card").hidden = true; $("modal-name").hidden = true; },
