@@ -247,6 +247,19 @@ t("クイズ：3 択・正解 1 つ・重ならない・inGame=false の名前�
     if (m.type !== "player") eq(q.kind, "face2name");
   });
 });
+t("クイズ：写真から名前を当てる 3 択は、名前の書き方（カタカナだけ／漢字まじり）が正解と同じ選手だけが並ぶ", function () {
+  var rng = L.rng(7), all = ALL, players = L.gameMembers(all).filter(function (m) { return m.type === "player"; }), style = {};
+  players.forEach(function (m) { style[m.name] = L.nameStyle(m); });
+  ok(players.filter(function (m) { return L.nameStyle(m) === "kana"; }).length >= 3 && players.filter(function (m) { return L.nameStyle(m) === "other"; }).length >= 3, "どちらの書き方も 3 人以上いる");
+  ok(L.nameStyle({ name: "マット・ハームス" }) === "kana" && L.nameStyle({ name: "伊久江 ロイ英輝" }) === "other" && L.nameStyle({ name: "林 瑛司" }) === "other" && L.nameStyle({ name: "YUI" }) === "other");
+  players.forEach(function (m) {
+    for (var i = 0; i < 40; i++) {
+      var q = L.makeQuiz(m, all, rng, "face2name");
+      ok(q.choices.length === 3 && q.choices[q.answer] === m.name, "3 択・正解の位置");
+      ok(q.choices.every(function (c) { return style[c] === style[m.name]; }), m.name + " の選択肢に書き方のちがう名前: " + q.choices.join("/"));
+    }
+  });
+});
 t("クルーのクイズの選択肢はクルーの名前だけ", function () {
   var rng = L.rng(4), crewNames = {};
   members.filter(L.isCrew).forEach(function (m) { crewNames[m.name] = true; });

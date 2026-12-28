@@ -1261,7 +1261,7 @@
     boardKey = key; sb.key = timeKey = ""; LED.clear();
     var best = G.best.score ? comma(G.best.score) : "---";
     LED.board($("best-led"), best, ledFit(box, best, SMALL), SMALL);
-    box.setAttribute("aria-label", "自己ベスト " + (G.best.score ? best : "なし"));
+    box.setAttribute("aria-label", "今日の最高記録 " + (G.best.score ? best : "なし"));
     updateScore(); updateTime();
   }
   /** dt なし：数え上げずに、いまの得点をそのまま出す */
@@ -1271,10 +1271,12 @@
     sb.val = !dt || G.reduce ? to : sb.val + (to - sb.val) * (1 - Math.exp(-dt / 110));
     if (Math.abs(to - sb.val) < 10) sb.val = to;
     if (G.st.cue.stage >= 4) sb.heat = G.reduce ? 1 : Math.min(1, sb.heat + (dt || 0) / HEAT_MS);   // 自己ベストを超えた：ゆっくり明るくなり、そのまま
-    var shown = comma(sb.val === to ? to : Math.round(sb.val / 10) * 10), key = shown + "|" + sb.heat;
+    // 今日の最高記録を超えている間は、数字が虹色になり、帯がゆっくり横へ流れる（1 周 5 秒。点滅はしない。「動きを減らす」では止めたまま）
+    var flow = sb.heat > 0 && !G.reduce ? performance.now() : 0;
+    var shown = comma(sb.val === to ? to : Math.round(sb.val / 10) * 10), key = shown + "|" + sb.heat + "|" + Math.floor(flow / 90);
     if (key === sb.key || (dt && sb.key && G.clock - sb.at < COUNT_STEP)) return;
     sb.key = key; sb.at = G.clock;
-    LED.board($("score-led"), shown, ledFit(box, shown, BIG), BIG, sb.heat);
+    LED.board($("score-led"), shown, ledFit(box, shown, BIG), BIG, sb.heat, sb.heat > 0 ? flow % 5000 / 5000 : null);
   }
   function updateTime() {
     var sec = Math.ceil(G.st.time / 1000), key = String(sec), box = $("hud-time");
@@ -1396,7 +1398,7 @@
     Sound.play("newrecord"); vibrate([40, 40, 40, 40, 90]);
     if (G.st.timeUp) bandCue("NEW RECORD!", "record", 1500);                 // 最後の一手（ブザービーター）の文字はそのまま。大きな文字は結果画面で
     else {
-      bigText("NEW RECORD!", "record", { sub: "自己ベスト更新！", ms: 1900, force: true });
+      bigText("NEW RECORD!", "record", { sub: "今日の最高記録を更新！", ms: 1900, force: true });
       G.recordUntil = G.btUntil;
     }
     if (window.FX && !G.reduce) {
@@ -1411,18 +1413,13 @@
   function updateCountdown() {
     var st = G.st, el = document.getElementById("countdown");
     var n = st.phase === "play" && !st.timeUp ? L.countdown(st.time) : 0, vis = n > 0 && !st.paused;
-    if (el.hidden === vis) el.hidden = !vis;
-    el.classList.toggle("wait", !!st.fever);                          // ブースト中は止まっているので薄くする
+    // 盤面のふちの赤い枠と、中抜きの数字（js/countdown.js）。ブースト中は時計が止まっているので薄くする
+    Countdown.update(document.getElementById("board-wrap"), vis ? n : 0, st.time, L.COUNT_FROM * 1000, !!st.fever, document.getElementById("fx-layer"));
     document.getElementById("fx-layer").classList.toggle("cd-on", vis && !st.fever);   // 掛け声を上に小さく
     if (n === cdShown || st.paused) return;
     cdShown = n;
     document.getElementById("hud-time").className = "hud-time" + (n ? " cd" + n : "");   // 数字が 1 秒ごとに少しふくらむ
-    if (!n) return;
-    var cv = document.createElement("canvas");                          // 作り直すと、出てくる動きが 1 回だけ流れる
-    LED.draw(cv, n, { pitch: G.cell * 3.7 / 16, thick: 2, len: 5, color: "red", rim: COUNTDOWN.shade, glow: COUNTDOWN.glow, glowR: 1.5, pad: 1.6 });
-    el.style.setProperty("--cd-alpha", COUNTDOWN.alpha);
-    el.innerHTML = ""; el.appendChild(cv);
-    Sound.play("countdown", n);
+    if (n) Sound.play("countdown", n);
   }
 
   /* ---------- 表示 ---------- */
