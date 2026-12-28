@@ -383,20 +383,21 @@ t("カウントダウンの数字：残り 3.0 秒から 3・2・1、0 で消え
 console.log("LED の数字");
 t("0〜9・空白・コロンの点く粒が、7 セグメントの形どおり", function () {
   var want = {   // 太さ 1・長さ 1 の 3×5。角には粒が無い
-    "0": " # /# #/   /# #/ # ", "1": "   /  #/   /  #/   ", "2": " # /  #/ # /#  / # ", "3": " # /  #/ # /  #/ # ", "4": "   /# #/ # /  #/   ",
-    "5": " # /#  / # /  #/ # ", "6": " # /#  / # /# #/ # ", "7": " # /  #/   /  #/   ", "8": " # /# #/ # /# #/ # ", "9": " # /# #/ # /  #/ # ", " ": "   /   /   /   /   "
+    "0": " # /# #/# #/# #/ # ", "1": "   /  #/  #/  #/   ", "2": " # /  #/ # /#  / # ", "3": " # /  #/ ##/  #/ # ", "4": "   /# #/ ##/  #/   ",
+    "5": " # /#  / # /  #/ # ", "6": " # /#  /## /# #/ # ", "7": " # /  #/  #/  #/   ", "8": " # /# #/###/# #/ # ", "9": " # /# #/ ##/  #/ # ", " ": "   /   /   /   /   "
   };
   Object.keys(want).forEach(function (ch) {
     var g = L.ledGlyph(ch, 1, 1), m = []; for (var r = 0; r < g.h; r++) m.push([" ", " ", " "]);
     g.dots.forEach(function (d) { if (d.on) m[d.r][d.c] = "#"; });
-    eq(m.map(function (x) { return x.join(""); }).join("/"), want[ch], ch); eq(g.dots.length, 7, "消灯ぶんも含めて 7 セグメント");
+    eq(m.map(function (x) { return x.join(""); }).join("/"), want[ch], ch); eq(g.dots.length, 9, "消灯ぶんも含めて 7 セグメント＋縦のつなぎ目 2 つ");
   });
 });
-t("粒は重ならず枠の中。太さ 2・長さ 4 で 8×14、どの数字も粒は 56 個", function () {
+t("粒は重ならず枠の中。太さ 2・長さ 4 で 8×14、どの数字も粒は 64 個（つなぎ目込み）", function () {
   "0123456789 ".split("").forEach(function (ch) {
-    var g = L.ledGlyph(ch, 2, 4), seen = {}; eq(g.w, 8); eq(g.h, 14); eq(g.dots.length, 56);
+    var g = L.ledGlyph(ch, 2, 4), seen = {}; eq(g.w, 8); eq(g.h, 14); eq(g.dots.length, 64);
     g.dots.forEach(function (d) { ok(d.r >= 0 && d.r < 14 && d.c >= 0 && d.c < 8); ok(!seen[d.r + "," + d.c]); seen[d.r + "," + d.c] = 1; });
-    eq(g.dots.filter(function (d) { return d.on; }).length, L.LED_SEGMENTS[ch].length * 8);
+    var sg = L.LED_SEGMENTS[ch], join = (/e/.test(sg) && /f/.test(sg) ? 1 : 0) + (/b/.test(sg) && /c/.test(sg) ? 1 : 0);   // 縦が上下とも点くと、つなぎ目も点く
+    eq(g.dots.filter(function (d) { return d.on; }).length, sg.length * 8 + join * 4);
   });
   var c = L.ledGlyph(":", 2, 4); eq(c.h, 14); eq(c.dots.length, 8); ok(c.dots.every(function (d) { return d.on; }));
 });
