@@ -31,6 +31,7 @@
 
   /* ---------- 画面切り替え（ページ遷移せず 1 枚の中で） ---------- */
   function show(name) {
+    if (name === "home") name = "title";   // メニュー画面（ホーム）はなくして、タイトル画面にまとめた（2026-12-28）。「ホームへ」はタイトルへ
     var next = $("scr-" + name);
     if (!next || current === name) return;
     document.querySelectorAll(".screen.active").forEach(function (el) { el.classList.remove("active"); });
@@ -40,7 +41,7 @@
     var scn = { game: "game", halftime: "half", result: "result", coupon: null }[name];
     if (scn !== null) Sound.scene(scn || "home");   // BGM の場面（小節の頭で切り替わる）
     if (name === "howto" && byId[L.HC_ID]) { var hf = $("howto-hc-face"); hf.innerHTML = ""; hf.appendChild(G.styleRing(Faces.avatar(byId[L.HC_ID], "62px"), L.HC_SLOT)); }
-    if (name === "home") renderHome();
+    if (name === "title") renderHome();   // 今日の挑戦人数など
     if (name === "records") renderRecords();
     if (name === "settings") renderSettings();
     if (name === "game") G.resize();
@@ -563,7 +564,7 @@
     "go-portal": function () { if (PORTAL) location.href = "../"; },
     "go-records": function () { show("records"); },
     "go-settings": function () { show("settings"); },
-    "go-howto": function () { afterHowto = current === "settings" ? "settings" : "home"; show("howto"); },
+    "go-howto": function () { afterHowto = current === "settings" ? "settings" : "title"; show("howto"); },
     "howto-next": function () {
       S.data.seenHowto = true; S.save();
       var to = afterHowto; afterHowto = null;
